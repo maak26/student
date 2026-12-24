@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام توزيع الملاحظين والمراقبين على اللجان</title>
+    <!-- استدعاء Tailwind CSS للتصميم العصري المتجاوب -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- استدعاء خط Cairo العربي -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <!-- مكتبة SheetJS لقراءة وتصدير ملفات الإكسل (Excel) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: #f3f4f6;
+            overflow-x: hidden;
+        }
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 8mm 8mm;
+            }
+            body {
+                background-color: white !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                font-size: 10.5px !important;
+                line-height: 1.25 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-only {
+                display: block !important;
+                box-shadow: none !important;
+                border: none !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+            }
+            table {
+                page-break-inside: auto;
+            }
+            tr {
+                page-break-inside: avoid;
+                page-break-after: auto;
+            }
+        }
+    </style>
+</head>
+<body class="text-gray-800 antialiased pb-14">
+
+    <!-- حاوية الرسائل التنبيهية -->
+    <div id="toast-container" class="fixed top-5 left-5 z-50 flex flex-col gap-2 no-print"></div>
+
+    <!-- نافذة مراجعة والموافقة على تكرار اللجان -->
+    <div id="repeat-modal" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden flex items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full p-6 space-y-4">
+            <div class="flex items-center justify-between border-b pb-3">
+                <h3 class="text-lg font-extrabold text-amber-700 flex items-center gap-2">
+                    <span>⚠️</span>
+                    <span>تنبيه: يوجد ملاحظون سيتكررون في نفس اللجنة</span>
+                </h3>
+                <button type="button" onclick="rejectPendingDistribution()" class="text-gray-400 hover:text-gray-700 font-bold text-xl">✕</button>
+            </div>
+            <p class="text-sm text-gray-700 font-semibold">
+                نظراً لنفاد البدائل غير المكررة بسبب عدد الأيام أو قلة عدد الملاحظين المتاحين، سيضطر النظام لإدخال الملاحظين التاليين إلى نفس اللجنة للمرة الثانية (أو أكثر). هل توافق على اعتماد التوزيع؟
+            </p>
+            <div class="max-h-64 overflow-y-auto border border-amber-200 rounded-xl">
+                <table class="w-full text-sm text-center border-collapse">
+                    <thead class="bg-amber-100 text-amber-950 font-extrabold">
+                        <tr>
+                            <th class="border-b border-amber-200 py-2 px-3">م</th>
+                            <th class="border-b border-amber-200 py-2 px-3 text-right">اسم الملاحظ</th>
+                            <th class="border-b border-amber-200 py-2 px-3">رقم اللجنة المكررة</th>
+                        </tr>
+                    </thead>
+                    <tbody id="repeat-modal-body" class="divide-y divide-gray-200"></tbody>
+                </table>
+            </div>
+            <div class="flex gap-3 justify-end pt-3 border-t">
+                <button type="button" onclick="rejectPendingDistribution()" class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2.5 px-5 rounded-lg text-sm transition">
+                    ❌ لا أوافق (إلغاء)
+                </button>
+                <button type="button" onclick="approvePendingDistribution()" class="bg-amber-600 hover:bg-amber-700 text-white font-bold py-2.5 px-6 rounded-lg text-sm shadow transition">
+                    ✅ أوافق واعتماد التوزيع
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- الشريط العلوي -->
+    <div class="bg-gradient-to-l from-indigo-900 to-blue-800 text-white shadow-md no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h1 class="text-xl sm:text-2xl font-extrabold flex items-center gap-2">
+                    <span>📋</span>
+                    <span>نظام توزيع الملاحظين والمراقبين على اللجان</span>
+                </h1>
+                <p class="text-xs sm:text-sm text-blue-100 mt-1">
+                    توزيع ذكي يمنع تكرار اللجنة لنفس الملاحظ، ويستبعد معلمي مادة الاختبار والمنتدبين وطاقم الكنترول والإدارة تلقائياً.
+                </p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="window.print()" class="bg-white text-blue-900 hover:bg-blue-50 font-extrabold py-2 px-4 rounded-lg text-xs sm:text-sm shadow transition flex items-center gap-1.5">
+                    <span>🖨️</span><span>طباعة الكشف</span>
+                </button>
+                <button type="button" onclick="exportCurrentDayToExcel()" class="bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold py-2 px-4 rounded-lg text-xs sm:text-sm shadow transition flex items-center gap-1.5">
+                    <span>📊</span><span>تصدير Excel</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- المحتوى الرئيسي -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+
+        <!-- بطاقات الإحصائيات السريعة -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 no-print">
+            <div class="bg-white rounded-xl shadow-sm p-4 border-r-4 border-blue-600 text-center">
+                <div id="stat-total-teachers" class="text-2xl sm:text-3xl font-extrabold text-gray-800">0</div>
+                <div class="text-xs font-bold text-gray-500 mt-1">إجمالي المعلمين المسجلين</div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm p-4 border-r-4 border-amber-500 text-center">
+                <div id="stat-supervisors-count" class="text-2xl sm:text-3xl font-extrabold text-amber-600">0</div>
+                <div class="text-xs font-bold text-gray-500 mt-1">المراقبون (مستبعدون)</div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm p-4 border-r-4 border-emerald-500 text-center">
+                <div id="stat-invigilators-available" class="text-2xl sm:text-3xl font-extrabold text-emerald-600">0</div>
+                <div class="text-xs font-bold text-gray-500 mt-1">المتاحون للملاحظة باللجان</div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm p-4 border-r-4 border-purple-600 text-center">
+                <div id="stat-days-count" class="text-2xl sm:text-3xl font-extrabold text-purple-700">0</div>
+                <div class="text-xs font-bold text-gray-500 mt-1">أيام / فترات تم توزيعها</div>
+            </div>
+        </div>
+
+        <!-- لوحة الإعدادات (3 أعمدة) -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 no-print">
+
+            <!-- العمود 1: إدارة قائمة المعلمين -->
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5 space-y-4">
+                <h2 class="text-base font-extrabold text-gray-900 border-b-2 border-blue-500 pb-2 flex items-center gap-2">
+                    <span>👨‍🏫</span><span>إدارة قائمة المعلمين (الملاحظين)</span>
+                </h2>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input type="text" id="new-teacher-name" placeholder="اسم المعلم رباعي..." class="bg-gray-50 border border-gray-300 rounded-lg p-2 text-sm font-semibold">
+                    <input type="text" id="new-teacher-subject" placeholder="المادة / التخصص..." class="bg-gray-50 border border-gray-300 rounded-lg p-2 text-sm font-semibold">
+                </div>
+                <button type="button" onclick="addTeacherManually()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg text-sm transition">
+                    ➕ إضافة معلم يدوياً
+                </button>
+
+                <div class="space-y-2 pt-1 border-t border-gray-100">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-bold text-gray-700">استيراد من ملف Excel:</label>
+                        <button type="button" onclick="downloadSampleTeachersExcel()" class="text-xs font-bold text-blue-600 underline">تحميل نموذج</button>
+                    </div>
+                    <input type="file" id="teachers-excel-file" accept=".xlsx,.xls,.csv" class="w-full text-xs bg-gray-50 border border-gray-300 rounded-lg p-1.5">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button type="button" onclick="importTeachersExcel()" class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-3 rounded-lg text-xs transition">
+                            📥 رفع شيت المعلمين
+                        </button>
+                        <button type="button" onclick="importTeachersFromSharedDB()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-3 rounded-lg text-xs transition">
+                            🔗 استيراد من قاعدة البيانات
+                        </button>
+                    </div>
+                    <button type="button" onclick="fillDemoTeachers()" class="w-full bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-extrabold py-2 px-3 rounded-lg text-xs transition">
+                        🧪 ملء أسماء معلمين تجريبي (مؤقت للاختبار)
+                    </button>
+                </div>
+
+                <div class="flex items-center justify-between pt-2 border-t border-gray-100">
+                    <span class="text-xs font-bold text-gray-600">اضغط على اليوم لجعل المعلم منتدباً (خارج المدرسة):</span>
+                    <button type="button" onclick="clearAllTeachers()" class="text-xs font-bold text-red-600 hover:underline">مسح الكل</button>
+                </div>
+
+                <div id="teachers-list-container" class="border border-gray-200 rounded-lg max-h-72 overflow-y-auto divide-y divide-gray-100 bg-white">
+                    <!-- يتم توليد قائمة المعلمين هنا -->
+                </div>
+            </div>
+
+            <!-- العمود 2: إعدادات اللجان واليوم / الجدول -->
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5 space-y-4">
+                <h2 class="text-base font-extrabold text-gray-900 border-b-2 border-emerald-500 pb-2 flex items-center gap-2">
+                    <span>⚙️</span><span>إعدادات اللجان والجدول</span>
+                </h2>
+
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">عنوان اليوم / الفترة (مثال: اليوم الأول - السبت):</label>
+                    <input type="text" id="day-label" value="اليوم الأول - الفترة الأولى" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-2.5 text-sm font-bold">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">اليوم في الأسبوع:</label>
+                        <select id="day-of-week" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-2.5 text-sm font-bold">
+                            <option value="السبت">السبت</option>
+                            <option value="الأحد">الأحد</option>
+                            <option value="الإثنين">الإثنين</option>
+                            <option value="الثلاثاء">الثلاثاء</option>
+                            <option value="الأربعاء">الأربعاء</option>
+                            <option value="الخميس">الخميس</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">الفترة الامتحانية:</label>
+                        <select id="exam-period" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-2.5 text-sm font-bold">
+                            <option value="first">الفترة الأولى</option>
+                            <option value="second">الفترة الثانية</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">الصف / المرحلة:</label>
+                    <input type="text" id="grade-name" value="الصف الأول الثانوي" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-2.5 text-sm font-bold">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">مادة / مواد الاختبار في هذا اليوم (لاستبعاد معلميها للتصحيح):</label>
+                    <input type="text" id="exam-subjects" placeholder="مثال: رياضيات، فيزياء" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-2.5 text-sm font-semibold">
+                </div>
+
+                <div class="grid grid-cols-3 gap-2.5">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">عدد اللجان:</label>
+                        <input type="number" id="committees-count" value="8" min="1" max="100" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-2 text-sm font-bold text-center">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">ملاحظين/لجنة:</label>
+                        <input type="number" id="invigilators-per-committee" value="2" min="1" max="10" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-2 text-sm font-bold text-center">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">عدد الأدوار:</label>
+                        <input type="number" id="floors-count" value="2" min="1" max="15" onchange="renderFloorSupervisorsUI()" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-2 text-sm font-bold text-center">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">رقم بداية اللجان:</label>
+                        <input type="number" id="start-committee-num" value="1" min="1" max="500" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-2 text-sm font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-teal-800 mb-1">لجان الدور الأرضي (للظروف الصحية):</label>
+                        <input type="number" id="ground-floor-count" value="3" min="0" max="100" class="w-full bg-teal-50 border border-teal-300 text-teal-900 rounded-lg p-2 text-sm font-bold text-center">
+                    </div>
+                </div>
+
+                <div class="pt-2 space-y-2.5">
+                    <button type="button" onclick="generateAndDistributeDay()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold py-3 px-4 rounded-xl shadow transition flex items-center justify-center gap-2 text-sm">
+                        <span>🎲</span>
+                        <span>إنشاء وتوزيع هذا اليوم / الفترة</span>
+                    </button>
+                    <button type="button" onclick="clearAllDays()" class="w-full bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold py-2 px-4 rounded-lg text-xs transition">
+                        🗑️ مسح سجل جميع الأيام الموزعة
+                    </button>
+                </div>
+            </div>
+
+            <!-- العمود 3: المستبعدون يدوياً (الإدارة والكنترول والمراقبون) -->
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5 space-y-4">
+                <h2 class="text-base font-extrabold text-gray-900 border-b-2 border-amber-500 pb-2 flex items-center gap-2">
+                    <span>🛡️</span><span>المستبعدون يدوياً (الإدارة والكنترول والمراقبون)</span>
+                </h2>
+                <p class="text-xs text-gray-600 font-semibold">
+                    اختر طاقم الكنترول والوكلاء ومدير المدرسة والمراقبين لكل دور يدوياً. أي معلم يُحدد هنا <strong>لن يتم توزيعه على اللجان</strong>.
+                </p>
+
+                <!-- قسم طاقم الكنترول والوكلاء ومدير المدرسة -->
+                <div class="border border-rose-200 bg-rose-50/50 rounded-lg p-3 space-y-2">
+                    <div class="flex justify-between items-center border-b border-rose-200 pb-1">
+                        <span class="text-xs font-extrabold text-rose-900">🏛️ الكنترول / الوكلاء / مدير المدرسة</span>
+                        <span id="admin-control-count-badge" class="text-[11px] font-bold bg-rose-200 text-rose-900 px-2 py-0.5 rounded-full">المحدد: 0</span>
+                    </div>
+                    <div id="admin-control-container" class="max-h-36 overflow-y-auto space-y-0.5">
+                        <!-- يتم توليد قائمة المعلمين هنا -->
+                    </div>
+                </div>
+
+                <!-- قوائم المراقبين لكل دور -->
+                <div id="floor-supervisors-container" class="space-y-3 max-h-[260px] overflow-y-auto pr-1">
+                    <!-- يتم توليد قوائم الأدوار تلقائياً -->
+                </div>
+            </div>
+        </div>
+
+        <!-- شريط اختيار الأيام الموزعة -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 flex flex-wrap items-center justify-between gap-3 no-print">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-extrabold text-gray-800">اختر اليوم / الفترة للعرض والطباعة:</span>
+                <div id="days-tabs-container" class="flex flex-wrap gap-2"></div>
+            </div>
+            <button type="button" onclick="deleteSelectedDay()" class="text-xs font-bold text-red-600 hover:bg-red-50 px-3 py-1.5 rounded-lg border border-red-200 transition">
+                حذف اليوم المحدد
+            </button>
+        </div>
+
+        <!-- منطقة الكشف الرسمي للعرض والطباعة -->
+        <div class="bg-white rounded-xl shadow-md border border-gray-200 p-6 md:p-8 print-only">
+            <!-- الترويسة -->
+            <div class="flex flex-col sm:flex-row justify-between items-start gap-4 border-b-2 border-gray-800 pb-4 mb-6">
+                <div class="text-right font-bold text-sm space-y-1">
+                    <p>مديرية التربية والتعليم</p>
+                    <p>إدارة المنصورة التعليمية</p>
+                    <p>لجنة النظام والمراقبة</p>
+                </div>
+                <div class="text-center self-center space-y-1">
+                    <h2 class="text-xl font-extrabold underline decoration-2 underline-offset-4">كشف توزيع الملاحظين والمراقبين على اللجان</h2>
+                    <p id="print-day-title" class="text-base font-bold text-blue-900">لم يتم إنشاء توزيع بعد</p>
+                    <p id="print-exam-meta" class="text-xs font-semibold text-gray-600"></p>
+                </div>
+                <div class="border border-gray-400 rounded-lg p-3 text-xs font-bold bg-gray-50 min-w-[165px] space-y-1">
+                    <div class="flex justify-between"><span>عدد اللجان:</span><span id="print-committees-count">0</span></div>
+                    <div class="flex justify-between"><span>ملاحظين/لجنة:</span><span id="print-per-committee">2</span></div>
+                    <div class="flex justify-between"><span>المراقبين:</span><span id="print-supervisors-count">0</span></div>
+                </div>
+            </div>
+
+            <!-- أولاً: جدول توزيع اللجان -->
+            <div class="mb-6">
+                <h3 class="text-sm font-extrabold text-gray-900 mb-2">أولاً: توزيع الملاحظين على اللجان</h3>
+                <div class="overflow-x-auto">
+                    <table class="w-full border-collapse border border-gray-800 text-sm text-center">
+                        <thead>
+                            <tr class="bg-gray-200 font-extrabold text-gray-900">
+                                <th class="border border-gray-800 py-2 px-3 w-24">رقم اللجنة</th>
+                                <th class="border border-gray-800 py-2 px-3">أسماء الملاحظين</th>
+                                <th class="border border-gray-800 py-2 px-3 w-36">التوقيع</th>
+                                <th class="border border-gray-800 py-2 px-3 w-40">ملاحظات</th>
+                            </tr>
+                        </thead>
+                        <tbody id="report-committees-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ثانياً: المراقبون -->
+            <div id="supervisors-section" class="mt-6 hidden">
+                <h3 class="text-sm font-extrabold text-amber-900 mb-2">ثانياً: مراقبو الأدوار (مستبعدون من دخول اللجان)</h3>
+                <div id="supervisors-list" class="border border-amber-800 rounded p-3 text-sm font-semibold bg-amber-50 text-amber-950 space-y-1"></div>
+            </div>
+
+            <!-- ثالثاً: الاحتياطي -->
+            <div id="reserve-section" class="mt-6 hidden">
+                <h3 class="text-sm font-extrabold text-emerald-900 mb-2">ثالثاً: الملاحظون الاحتياطي</h3>
+                <div id="reserve-list" class="border border-emerald-800 rounded p-3 text-sm font-semibold bg-emerald-50 text-emerald-950"></div>
+            </div>
+
+            <!-- رابعاً: معلمو مادة الاختبار (للتصحيح) -->
+            <div id="correction-section" class="mt-6 hidden">
+                <h3 class="text-sm font-extrabold text-purple-900 mb-2">رابعاً: معلمو مادة الاختبار (مستبعدون لأعمال التصحيح)</h3>
+                <div id="correction-list" class="border border-purple-800 rounded p-3 text-sm font-semibold bg-purple-50 text-purple-950"></div>
+            </div>
+
+            <!-- خامساً: المنتدبون / خارج المدرسة -->
+            <div id="seconded-section" class="mt-6 hidden">
+                <h3 class="text-sm font-extrabold text-indigo-900 mb-2">خامساً: معلمون منتدبون / خارج المدرسة في هذا اليوم</h3>
+                <div id="seconded-list" class="border border-indigo-800 rounded p-3 text-sm font-semibold bg-indigo-50 text-indigo-900"></div>
+            </div>
+
+            <!-- سادساً: طاقم الكنترول والوكلاء ومدير المدرسة -->
+            <div id="admin-control-section" class="mt-6 hidden">
+                <h3 class="text-sm font-extrabold text-rose-900 mb-2">سادساً: طاقم الكنترول والوكلاء ومدير المدرسة (مستبعدون من اللجان)</h3>
+                <div id="admin-control-list" class="border border-rose-800 rounded p-3 text-sm font-semibold bg-rose-50 text-rose-900"></div>
+            </div>
+
+            <!-- سابعاً: معلمون مستبعدون لظروف الفترة الامتحانية -->
+            <div id="period-excluded-section" class="mt-6 hidden">
+                <h3 class="text-sm font-extrabold text-cyan-900 mb-2">سابعاً: معلمون مستبعدون من هذه الفترة (وفقاً للاستثناء المسجل)</h3>
+                <div id="period-excluded-list" class="border border-cyan-800 rounded p-3 text-sm font-semibold bg-cyan-50 text-cyan-950"></div>
+            </div>
+
+            <!-- التوقيعات الرسمية (تم إصلاح وسم الحاوية) -->
+            <div class="grid grid-cols-2 gap-8 mt-10 pt-4 text-center font-bold text-sm">
+                <div>
+                    <p class="mb-8">رئيس الكنترول</p>
+                    <p class="text-gray-400">................................</p>
+                </div>
+                <div>
+                    <p class="mb-8">يعتمد،، مدير المدرسة</p>
+                    <p class="text-gray-400">................................</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const STORAGE_KEY = 'invigilators_distributor_v1';
+        const SHARED_TEACHERS_DB_KEY = 'school_teachers_shared_db_v1';
+        const WEEK_DAYS = ['السبت', 'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس'];
+
+        let state = {
+            teachers: [], // { id, name, subject, availableDays: [...] }
+            floorSupervisors: {}, // { floorNum: [teacherId, ...] }
+            adminControlIds: [], // معرفات طاقم الكنترول والوكلاء ومدير المدرسة
+            days: [],
+            selectedDayIndex: -1
+        };
+
+        let pendingDayObject = null;
+
+        window.onload = function () {
+            loadState();
+            renderAll();
+        };
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {
+                console.error('Save error:', e);
+            }
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed.teachers)) state.teachers = parsed.teachers;
+                    if (parsed.floorSupervisors && typeof parsed.floorSupervisors === 'object') state.floorSupervisors = parsed.floorSupervisors;
+                    if (Array.isArray(parsed.adminControlIds)) state.adminControlIds = parsed.adminControlIds;
+                    if (Array.isArray(parsed.days)) state.days = parsed.days;
+                    if (typeof parsed.selectedDayIndex === 'number') state.selectedDayIndex = parsed.selectedDayIndex;
+                }
+            } catch (e) {
+                console.error('Load error:', e);
+            }
+        }
+
+        function getAllSelectedSupervisorIds() {
+            const set = new Set();
+            const floorsCount = Math.max(1, parseInt(document.getElementById('floors-count').value) || 1);
+            for (let f = 1; f <= floorsCount; f++) {
+                (state.floorSupervisors[f] || []).forEach(id => {
+                    if (id) set.add(id);
+                });
+            }
+            return set;
+        }
+
+        function getAllAdminControlIds() {
+            return new Set(Array.isArray(state.adminControlIds) ? state.adminControlIds : []);
+        }
+
+        function addTeacherManually() {
+            const nameInput = document.getElementById('new-teacher-name');
+            const subjInput = document.getElementById('new-teacher-subject');
+            const name = nameInput.value.trim();
+            const subject = subjInput.value.trim() || 'عام';
+
+            if (!name) {
+                showToast('يرجى كتابة اسم المعلم أولاً', 'error');
+                nameInput.focus();
+                return;
+            }
+
+            const exists = state.teachers.some(t => t.name.trim() === name);
+            if (exists) {
+                showToast('هذا المعلم مسجل بالفعل في القائمة', 'error');
+                return;
+            }
+
+            state.teachers.push({
+                id: 't_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+                name,
+                subject,
+                availableDays: [...WEEK_DAYS]
+            });
+
+            nameInput.value = '';
+            subjInput.value = '';
+            saveState();
+            renderAll();
+            showToast(`تمت إضافة المعلم "${name}" بنجاح`, 'success');
+        }
+
+        function toggleTeacherDay(teacherId, day) {
+            const teacher = state.teachers.find(t => t.id === teacherId);
+            if (!teacher) return;
+            if (!Array.isArray(teacher.availableDays)) {
+                teacher.availableDays = [...WEEK_DAYS];
+            }
+            if (teacher.availableDays.includes(day)) {
+                teacher.availableDays = teacher.availableDays.filter(d => d !== day);
+            } else {
+                teacher.availableDays.push(day);
+            }
+            saveState();
+            renderTeachersList();
+        }
+
+        function cycleTeacherPeriod(teacherId) {
+            const teacher = state.teachers.find(t => t.id === teacherId);
+            if (!teacher) return;
+            const order = ['both', 'first', 'second'];
+            const current = teacher.allowedPeriod || 'both';
+            const next = order[(order.indexOf(current) + 1) % order.length];
+            teacher.allowedPeriod = next;
+            saveState();
+            renderTeachersList();
+        }
+
+        function toggleTeacherGroundFloor(teacherId) {
+            const teacher = state.teachers.find(t => t.id === teacherId);
+            if (!teacher) return;
+            teacher.groundFloorOnly = !teacher.groundFloorOnly;
+            saveState();
+            renderTeachersList();
+        }
+
+        function deleteTeacher(id) {
+            state.teachers = state.teachers.filter(t => t.id !== id);
+            Object.keys(state.floorSupervisors).forEach(f => {
+                state.floorSupervisors[f] = (state.floorSupervisors[f] || []).filter(tid => tid !== id);
+            });
+            state.adminControlIds = (state.adminControlIds || []).filter(tid => tid !== id);
+            saveState();
+            renderAll();
+        }
+
+        function clearAllTeachers() {
+            state.teachers = [];
+            state.floorSupervisors = {};
+            state.adminControlIds = [];
+            saveState();
+            renderAll();
+            showToast('تم مسح جميع المعلمين', 'info');
+        }
+
+        function fillDemoTeachers() {
+            const demoData = [
+                { name: 'أحمد محمود علي حسن', subject: 'لغة عربية' },
+                { name: 'محمد إبراهيم سيد أحمد', subject: 'لغة عربية' },
+                { name: 'فاطمة عبد الله محمد', subject: 'لغة إنجليزية' },
+                { name: 'منى حسن عبد الرحمن', subject: 'لغة إنجليزية' },
+                { name: 'خالد سعيد مصطفى', subject: 'رياضيات' },
+                { name: 'طارق فؤاد عبد العزيز', subject: 'رياضيات' },
+                { name: 'سارة علي محمد حسين', subject: 'فيزياء' },
+                { name: 'هاني جرجس فهيم', subject: 'فيزياء' },
+                { name: 'ياسمين كمال الدين', subject: 'كيمياء' },
+                { name: 'عمرو عادل الشناوي', subject: 'كيمياء' },
+                { name: 'نهاد فتحي إبراهيم', subject: 'أحياء' },
+                { name: 'وليد محمد عبد السلام', subject: 'أحياء' },
+                { name: 'رانيا سمير عبد الحميد', subject: 'تاريخ' },
+                { name: 'مصطفى رضا محمود', subject: 'تاريخ' },
+                { name: 'دعاء حسن عليوة', subject: 'جغرافيا' },
+                { name: 'إسلام مجدي السيد', subject: 'جغرافيا' },
+                { name: 'عبير جمال عبد الناصر', subject: 'فلسفة وعلم نفس' },
+                { name: 'ماجد صبري حنا', subject: 'فلسفة وعلم نفس' },
+                { name: 'شيرين نبيل محمود', subject: 'لغة فرنسية' },
+                { name: 'كريم أشرف محمد', subject: 'لغة فرنسية' },
+                { name: 'هبة الله طارق علي', subject: 'حاسب آلي' },
+                { name: 'باسم يوسف عبد الفتاح', subject: 'حاسب آلي' },
+                { name: 'نجلاء محمد السيد', subject: 'تربية دينية' },
+                { name: 'سامح عبد المنعم علي', subject: 'تربية رياضية' },
+                { name: 'أمل محمود إبراهيم', subject: 'لغة عربية' },
+                { name: 'حسام الدين مصطفى', subject: 'رياضيات' },
+                { name: 'مروة سعيد عبد الله', subject: 'لغة إنجليزية' },
+                { name: 'زياد محمد فوزي', subject: 'حاسب آلي' }
+            ];
+
+            let added = 0;
+            demoData.forEach((d, idx) => {
+                if (!state.teachers.some(t => t.name === d.name)) {
+                    state.teachers.push({
+                        id: 'demo_' + Date.now() + '_' + idx,
+                        name: d.name,
+                        subject: d.subject,
+                        availableDays: [...WEEK_DAYS]
+                    });
+                    added++;
+                }
+            });
+
+            saveState();
+            renderAll();
+            showToast(added > 0 ? `تمت إضافة ${added} معلم تجريبي بتخصصاتهم بنجاح!` : 'الأسماء التجريبية مضافة بالفعل', added > 0 ? 'success' : 'info');
+        }
+
+        function downloadSampleTeachersExcel() {
+            const sample = [
+                { 'اسم المعلم': 'أحمد محمد علي', 'المادة': 'لغة عربية' },
+                { 'اسم المعلم': 'سارة إبراهيم حسن', 'المادة': 'رياضيات' },
+                { 'اسم المعلم': 'خالد سعيد محمود', 'المادة': 'فيزياء' }
+            ];
+            const ws = XLSX.utils.json_to_sheet(sample);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'المعلمون');
+            XLSX.writeFile(wb, 'نموذج_أسماء_المعلمين.xlsx');
+        }
+
+        function importTeachersExcel() {
+            const fileInput = document.getElementById('teachers-excel-file');
+            const file = fileInput.files[0];
+            if (!file) {
+                showToast('يرجى اختيار ملف إكسل أولاً', 'error');
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const wb = XLSX.read(data, { type: 'array' });
+                    const ws = wb.Sheets[wb.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+                    let added = 0;
+                    rows.forEach((r, idx) => {
+                        const rawName = r['اسم المعلم'] || r['الاسم'] || r['name'] || Object.values(r)[0];
+                        if (!rawName || !String(rawName).trim()) return;
+                        const name = String(rawName).trim();
+                        const subject = String(r['المادة'] || r['التخصص'] || r['subject'] || 'عام').trim();
+                        if (!state.teachers.some(t => t.name === name)) {
+                            state.teachers.push({
+                                id: 't_imp_' + Date.now() + '_' + idx,
+                                name,
+                                subject,
+                                availableDays: [...WEEK_DAYS]
+                            });
+                            added++;
+                        }
+                    });
+                    fileInput.value = '';
+                    saveState();
+                    renderAll();
+                    showToast(`تم استيراد ${added} معلم من ملف الإكسل بنجاح`, 'success');
+                } catch (err) {
+                    console.error(err);
+                    showToast('حدث خطأ أثناء قراءة ملف الإكسل', 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function importTeachersFromSharedDB() {
+            try {
+                const raw = localStorage.getItem(SHARED_TEACHERS_DB_KEY);
+                if (!raw) {
+                    showToast('لا توجد قاعدة بيانات معلمين مدمجة بعد. يمكنك رفع شيت Excel أو استخدام الزر التجريبي حالياً.', 'info');
+                    return;
+                }
+                const list = JSON.parse(raw);
+                if (!Array.isArray(list) || list.length === 0) {
+                    showToast('قاعدة البيانات المدمجة فارغة حالياً', 'info');
+                    return;
+                }
+                let added = 0;
+                list.forEach((item, idx) => {
+                    const name = (item.name || '').trim();
+                    if (!name) return;
+                    if (!state.teachers.some(t => t.name === name)) {
+                        state.teachers.push({
+                            id: item.id || ('db_' + Date.now() + '_' + idx),
+                            name,
+                            subject: (item.subject || 'عام').trim(),
+                            availableDays: Array.isArray(item.availableDays) ? item.availableDays : [...WEEK_DAYS]
+                        });
+                        added++;
+                    }
+                });
+                saveState();
+                renderAll();
+                showToast(`تم استيراد ${added} معلم من قاعدة البيانات المدمجة`, 'success');
+            } catch (e) {
+                console.error(e);
+                showToast('حدث خطأ أثناء قراءة قاعدة البيانات المدمجة', 'error');
+            }
+        }
+
+        function renderAdminControlUI() {
+            const container = document.getElementById('admin-control-container');
+            const badge = document.getElementById('admin-control-count-badge');
+            if (!container) return;
+
+            const selectedIds = Array.isArray(state.adminControlIds) ? state.adminControlIds : [];
+            if (badge) badge.textContent = `المحدد: ${selectedIds.length}`;
+
+            if (state.teachers.length === 0) {
+                container.innerHTML = '<div class="text-xs text-gray-400">أضف معلمين أولاً لتحديد الكنترول والإدارة</div>';
+                return;
+            }
+
+            container.innerHTML = state.teachers.map(t => {
+                const isChecked = selectedIds.includes(t.id);
+                return `
+                    <label class="flex items-center gap-2 text-xs font-bold text-gray-800 cursor-pointer hover:bg-rose-100/60 px-1.5 py-1 rounded">
+                        <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleAdminControl('${t.id}', this.checked)" class="w-3.5 h-3.5 accent-rose-600">
+                        <span>${escapeHtml(t.name)}</span>
+                        ${t.subject ? `<span class="text-[10px] text-gray-500">(${escapeHtml(t.subject)})</span>` : ''}
+                    </label>
+                `;
+            }).join('');
+        }
+
+        function toggleAdminControl(teacherId, checked) {
+            if (!Array.isArray(state.adminControlIds)) state.adminControlIds = [];
+            if (checked) {
+                if (!state.adminControlIds.includes(teacherId)) {
+                    state.adminControlIds.push(teacherId);
+                }
+                Object.keys(state.floorSupervisors).forEach(f => {
+                    state.floorSupervisors[f] = (state.floorSupervisors[f] || []).filter(id => id !== teacherId);
+                });
+            } else {
+                state.adminControlIds = state.adminControlIds.filter(id => id !== teacherId);
+            }
+            saveState();
+            renderStats();
+            renderAdminControlUI();
+            renderFloorSupervisorsUI();
+            renderTeachersList();
+        }
+
+        function renderFloorSupervisorsUI() {
+            const container = document.getElementById('floor-supervisors-container');
+            const floorsCount = Math.max(1, parseInt(document.getElementById('floors-count').value) || 1);
+            const adminIds = getAllAdminControlIds();
+            container.innerHTML = '';
+
+            for (let f = 1; f <= floorsCount; f++) {
+                const selectedIds = state.floorSupervisors[f] || [];
+                const box = document.createElement('div');
+                box.className = 'border border-amber-200 bg-amber-50/50 rounded-lg p-3 space-y-2';
+
+                const optionsHtml = state.teachers.length === 0
+                    ? '<div class="text-xs text-gray-400">أضف معلمين أولاً</div>'
+                    : state.teachers
+                        .filter(t => !adminIds.has(t.id))
+                        .map(t => {
+                            const isChecked = selectedIds.includes(t.id);
+                            return `
+                                <label class="flex items-center gap-2 text-xs font-bold text-gray-800 cursor-pointer hover:bg-amber-100/60 px-1.5 py-1 rounded">
+                                    <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleFloorSupervisor(${f}, '${t.id}', this.checked)" class="w-3.5 h-3.5 accent-amber-600">
+                                    <span>${escapeHtml(t.name)}</span>
+                                </label>
+                            `;
+                        }).join('');
+
+                box.innerHTML = `
+                    <div class="flex justify-between items-center border-b border-amber-200 pb-1">
+                        <span class="text-xs font-extrabold text-amber-900">مراقبو الدور (${f})</span>
+                        <span class="text-[11px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full">المحدد: ${selectedIds.length}</span>
+                    </div>
+                    <div class="max-h-28 overflow-y-auto space-y-0.5">${optionsHtml}</div>
+                `;
+                container.appendChild(box);
+            }
+        }
+
+        function toggleFloorSupervisor(floorNum, teacherId, checked) {
+            if (!Array.isArray(state.floorSupervisors[floorNum])) state.floorSupervisors[floorNum] = [];
+            if (checked) {
+                if (!state.floorSupervisors[floorNum].includes(teacherId)) {
+                    state.floorSupervisors[floorNum].push(teacherId);
+                }
+            } else {
+                state.floorSupervisors[floorNum] = state.floorSupervisors[floorNum].filter(id => id !== teacherId);
+            }
+            saveState();
+            renderStats();
+            renderFloorSupervisorsUI();
+            renderTeachersList();
+        }
+
+        function shuffleArray(arr) {
+            const a = [...arr];
+            for (let i = a.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [a[i], a[j]] = [a[j], a[i]];
+            }
+            return a;
+        }
+
+        function generateAndDistributeDay() {
+            const label = document.getElementById('day-label').value.trim() || `يوم ${state.days.length + 1}`;
+            const dayOfWeek = document.getElementById('day-of-week').value;
+            const examPeriod = document.getElementById('exam-period').value;
+            const examPeriodLabel = examPeriod === 'second' ? 'الفترة الثانية' : 'الفترة الأولى';
+            const gradeName = document.getElementById('grade-name').value.trim() || 'الصف';
+            const examSubjectsRaw = document.getElementById('exam-subjects').value.trim();
+            const examSubjects = examSubjectsRaw
+                ? examSubjectsRaw.split(/[,،\-+]/).map(s => s.trim().toLowerCase()).filter(Boolean)
+                : [];
+            const committeesCount = Math.max(1, parseInt(document.getElementById('committees-count').value) || 1);
+            const perCommittee = Math.max(1, parseInt(document.getElementById('invigilators-per-committee').value) || 2);
+            const startNum = Math.max(1, parseInt(document.getElementById('start-committee-num').value) || 1);
+            const groundFloorCount = Math.max(0, Math.min(committeesCount, parseInt(document.getElementById('ground-floor-count').value) || 0));
+            const floorsCount = Math.max(1, parseInt(document.getElementById('floors-count').value) || 1);
+
+            if (state.teachers.length === 0) {
+                showToast('أضف أسماء المعلمين أولاً قبل بدء التوزيع!', 'error');
+                return;
+            }
+
+            const supervisorIds = getAllSelectedSupervisorIds();
+            const adminControlIds = getAllAdminControlIds();
+
+            const isTeacherAvailableToday = (teacher) => {
+                if (!Array.isArray(teacher.availableDays)) return true;
+                return teacher.availableDays.includes(dayOfWeek);
+            };
+            const isTeacherAllowedInPeriod = (teacher) => {
+                const allowed = teacher.allowedPeriod || 'both';
+                return allowed === 'both' || allowed === examPeriod;
+            };
+            const isTeacherExcludedForCorrection = (teacher) => {
+                if (examSubjects.length === 0 || !teacher.subject) return false;
+                const tSub = teacher.subject.trim().toLowerCase();
+                return examSubjects.some(es => tSub.includes(es) || es.includes(tSub));
+            };
+
+            const excludedForAdminControl = state.teachers.filter(t => adminControlIds.has(t.id));
+            const excludedForSeconded = state.teachers.filter(t => !adminControlIds.has(t.id) && !supervisorIds.has(t.id) && !isTeacherAvailableToday(t));
+            const secondedIds = new Set(excludedForSeconded.map(t => t.id));
+            const excludedForPeriod = state.teachers.filter(t => !adminControlIds.has(t.id) && !supervisorIds.has(t.id) && !secondedIds.has(t.id) && !isTeacherAllowedInPeriod(t));
+            const periodExcludedIds = new Set(excludedForPeriod.map(t => t.id));
+            const excludedForCorrection = state.teachers.filter(t => !adminControlIds.has(t.id) && !supervisorIds.has(t.id) && !secondedIds.has(t.id) && !periodExcludedIds.has(t.id) && isTeacherExcludedForCorrection(t));
+            const excludedIds = new Set(excludedForCorrection.map(t => t.id));
+            const availableTeachers = state.teachers.filter(t => !adminControlIds.has(t.id) && !supervisorIds.has(t.id) && !secondedIds.has(t.id) && !periodExcludedIds.has(t.id) && !excludedIds.has(t.id));
+
+            const needed = committeesCount * perCommittee;
+            if (availableTeachers.length < needed) {
+                showToast(`عدد الملاحظين المتاحين (${availableTeachers.length}) أقل من المطلوب (${needed}). يرجى تقليل اللجان أو زيادة المعلمين.`, 'error');
+                return;
+            }
+
+            const pastCommitteesMap = {};
+            state.teachers.forEach(t => (pastCommitteesMap[t.id] = new Set()));
+            state.days.forEach(day => {
+                (day.committees || []).forEach(c => {
+                    (c.invigilators || []).forEach(inv => {
+                        if (pastCommitteesMap[inv.id]) {
+                            pastCommitteesMap[inv.id].add(c.committeeNum);
+                        }
+                    });
+                });
+            });
+
+            const groundOnlyPool = shuffleArray(availableTeachers.filter(t => !!t.groundFloorOnly));
+            const regularPool = shuffleArray(availableTeachers.filter(t => !t.groundFloorOnly));
+            const usedToday = new Set();
+            const committees = [];
+            const repeats = [];
+
+            const pickCandidate = (poolArr, cNum) => {
+                let candidateIdx = poolArr.findIndex(t => !usedToday.has(t.id) && !pastCommitteesMap[t.id].has(cNum));
+                let isRepeat = false;
+                if (candidateIdx === -1) {
+                    candidateIdx = poolArr.findIndex(t => !usedToday.has(t.id));
+                    isRepeat = candidateIdx !== -1;
+                }
+                if (candidateIdx !== -1) {
+                    return { teacher: poolArr[candidateIdx], isRepeat };
+                }
+                return null;
+            };
+
+            for (let i = 0; i < committeesCount; i++) {
+                const cNum = startNum + i;
+                const isGroundFloor = i < groundFloorCount;
+                const invigilators = [];
+
+                for (let k = 0; k < perCommittee; k++) {
+                    let picked = null;
+                    if (isGroundFloor) {
+                        picked = pickCandidate(groundOnlyPool, cNum) || pickCandidate(regularPool, cNum);
+                    } else {
+                        picked = pickCandidate(regularPool, cNum);
+                    }
+
+                    if (picked) {
+                        const chosen = picked.teacher;
+                        usedToday.add(chosen.id);
+                        invigilators.push({
+                            id: chosen.id,
+                            name: chosen.name,
+                            subject: chosen.subject || 'عام',
+                            groundFloorOnly: !!chosen.groundFloorOnly,
+                            isRepeat: picked.isRepeat
+                        });
+                        if (picked.isRepeat) {
+                            repeats.push({ name: chosen.name, committeeNum: cNum });
+                        }
+                    }
+                }
+
+                committees.push({ committeeNum: cNum, isGroundFloor, invigilators });
+            }
+
+            const reserve = [...groundOnlyPool, ...regularPool]
+                .filter(t => !usedToday.has(t.id))
+                .map(t => ({ id: t.id, name: t.name, subject: t.subject || 'عام' }));
+
+            const supervisorsByFloor = {};
+            for (let f = 1; f <= floorsCount; f++) {
+                const ids = state.floorSupervisors[f] || [];
+                supervisorsByFloor[f] = ids
+                    .map(id => state.teachers.find(t => t.id === id))
+                    .filter(Boolean)
+                    .map(t => ({ id: t.id, name: t.name, subject: t.subject || 'عام' }));
+            }
+
+            const newDayObj = {
+                id: 'day_' + Date.now(),
+                label,
+                dayOfWeek,
+                examPeriod,
+                examPeriodLabel,
+                gradeName,
+                examSubjectsRaw,
+                committeesCount,
+                perCommittee,
+                groundFloorCount,
+                supervisorsByFloor,
+                committees,
+                reserve,
+                excludedForAdminControl: excludedForAdminControl.map(t => ({ id: t.id, name: t.name, subject: t.subject || 'عام' })),
+                excludedForCorrection: excludedForCorrection.map(t => ({ id: t.id, name: t.name, subject: t.subject || 'عام' })),
+                excludedForSeconded: excludedForSeconded.map(t => ({ id: t.id, name: t.name, subject: t.subject || 'عام' })),
+                excludedForPeriod: excludedForPeriod.map(t => ({ id: t.id, name: t.name, subject: t.subject || 'عام' }))
+            };
+
+            if (repeats.length > 0) {
+                pendingDayObject = newDayObj;
+                showRepeatApprovalModal(repeats);
+                return;
+            }
+
+            finalizeDayDistribution(newDayObj);
+        }
+
+        function showRepeatApprovalModal(repeats) {
+            const tbody = document.getElementById('repeat-modal-body');
+            tbody.innerHTML = repeats.map((r, i) => `
+                <tr class="hover:bg-amber-50">
+                    <td class="py-2 px-3 font-bold">${i + 1}</td>
+                    <td class="py-2 px-3 text-right font-bold text-gray-800">${escapeHtml(r.name)}</td>
+                    <td class="py-2 px-3 font-extrabold text-amber-700">لجنة (${r.committeeNum})</td>
+                </tr>
+            `).join('');
+            document.getElementById('repeat-modal').classList.remove('hidden');
+        }
+
+        function approvePendingDistribution() {
+            document.getElementById('repeat-modal').classList.add('hidden');
+            if (pendingDayObject) {
+                finalizeDayDistribution(pendingDayObject);
+                pendingDayObject = null;
+            }
+        }
+
+        function rejectPendingDistribution() {
+            document.getElementById('repeat-modal').classList.add('hidden');
+            pendingDayObject = null;
+            showToast('تم إلغاء التوزيع لوجود تكرار في اللجان', 'info');
+        }
+
+        function finalizeDayDistribution(dayObj) {
+            state.days.push(dayObj);
+            state.selectedDayIndex = state.days.length - 1;
+            saveState();
+            renderAll();
+            showToast(`تم إنشاء وتوزيع "${dayObj.label}" بنجاح!`, 'success');
+        }
+
+        function deleteSelectedDay() {
+            if (state.selectedDayIndex < 0 || !state.days[state.selectedDayIndex]) return;
+            state.days.splice(state.selectedDayIndex, 1);
+            state.selectedDayIndex = state.days.length > 0 ? state.days.length - 1 : -1;
+            saveState();
+            renderAll();
+            showToast('تم حذف اليوم المحدد', 'info');
+        }
+
+        function clearAllDays() {
+            state.days = [];
+            state.selectedDayIndex = -1;
+            saveState();
+            renderAll();
+            showToast('تم مسح سجل جميع الأيام الموزعة', 'info');
+        }
+
+        function renderAll() {
+            renderStats();
+            renderTeachersList();
+            renderAdminControlUI();
+            renderFloorSupervisorsUI();
+            renderDaysTabs();
+            renderReport();
+        }
+
+        function renderStats() {
+            const supCount = getAllSelectedSupervisorIds().size;
+            const adminCount = getAllAdminControlIds().size;
+            const total = state.teachers.length;
+            document.getElementById('stat-total-teachers').textContent = total;
+            document.getElementById('stat-supervisors-count').textContent = supCount;
+            document.getElementById('stat-invigilators-available').textContent = Math.max(0, total - supCount - adminCount);
+            document.getElementById('stat-days-count').textContent = state.days.length;
+        }
+
+        function renderTeachersList() {
+            const container = document.getElementById('teachers-list-container');
+            if (state.teachers.length === 0) {
+                container.innerHTML = '<div class="p-4 text-center text-xs text-gray-400 font-semibold">لا يوجد معلمون مسجلون بعد.</div>';
+                return;
+            }
+            const supIds = getAllSelectedSupervisorIds();
+            const adminIds = getAllAdminControlIds();
+            container.innerHTML = state.teachers.map((t, i) => {
+                const avail = Array.isArray(t.availableDays) ? t.availableDays : WEEK_DAYS;
+                const daysButtons = WEEK_DAYS.map(day => {
+                    const isHere = avail.includes(day);
+                    return `<button type="button" onclick="toggleTeacherDay('${t.id}', '${day}')" title="${isHere ? 'متواجد بالمدرسة (اضغط لجعله منتدباً)' : 'منتدب / خارج المدرسة (اضغط لجعله متواجداً)'}" class="px-1.5 py-0.5 rounded text-[10px] font-bold border transition ${isHere ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-red-50 text-red-600 border-red-200 line-through'}">${day}</button>`;
+                }).join('');
+
+                const pMode = t.allowedPeriod || 'both';
+                const pLabel = pMode === 'first' ? 'فترة أولى فقط' : pMode === 'second' ? 'فترة ثانية فقط' : 'الفترتين';
+                const pClass = pMode === 'both' ? 'bg-sky-50 text-sky-800 border-sky-200' : 'bg-orange-100 text-orange-900 border-orange-300';
+
+                const isGround = !!t.groundFloorOnly;
+                const gClass = isGround ? 'bg-teal-600 text-white border-teal-700' : 'bg-gray-100 text-gray-600 border-gray-300';
+
+                return `
+                    <div class="px-3 py-2 text-xs hover:bg-gray-50 space-y-1.5">
+                        <div class="flex items-center justify-between">
+                            <div class="flex flex-wrap items-center gap-1.5 font-bold text-gray-800">
+                                <span class="text-gray-400">${i + 1}.</span>
+                                <span>${escapeHtml(t.name)}</span>
+                                ${t.subject ? `<span class="bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded text-[10px]">${escapeHtml(t.subject)}</span>` : ''}
+                                ${adminIds.has(t.id) ? '<span class="bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded text-[10px]">كنترول/إدارة</span>' : ''}
+                                ${supIds.has(t.id) ? '<span class="bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded text-[10px]">مراقب</span>' : ''}
+                            </div>
+                            <button type="button" onclick="deleteTeacher('${t.id}')" class="text-red-500 hover:text-red-700 font-bold shrink-0">حذف</button>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1">
+                            ${daysButtons}
+                            <button type="button" onclick="cycleTeacherPeriod('${t.id}')" title="اضغط للتبديل بين الفترتين / فترة أولى فقط / فترة ثانية فقط" class="px-1.5 py-0.5 rounded text-[10px] font-bold border transition ${pClass}">🕒 ${pLabel}</button>
+                            <button type="button" onclick="toggleTeacherGroundFloor('${t.id}')" title="استثناء طبي: وضع المعلم في لجان الدور الأرضي فقط" class="px-1.5 py-0.5 rounded text-[10px] font-bold border transition ${gClass}">♿ ${isGround ? 'أرضي فقط' : 'أي دور'}</button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderDaysTabs() {
+            const container = document.getElementById('days-tabs-container');
+            if (state.days.length === 0) {
+                container.innerHTML = '<span class="text-xs text-gray-400 font-semibold">لا توجد أيام موزعة بعد</span>';
+                return;
+            }
+            container.innerHTML = state.days.map((d, idx) => {
+                const isSelected = idx === state.selectedDayIndex;
+                return `<button type="button" onclick="selectDay(${idx})" class="py-1.5 px-3 rounded-lg text-xs font-bold transition ${isSelected ? 'bg-blue-600 text-white shadow' : 'bg-gray-100 hover:bg-gray-200 text-gray-800'}">${escapeHtml(d.label)}</button>`;
+            }).join('');
+        }
+
+        function selectDay(idx) {
+            state.selectedDayIndex = idx;
+            saveState();
+            renderDaysTabs();
+            renderReport();
+        }
+
+        function renderReport() {
+            const day = state.days[state.selectedDayIndex];
+            const tbody = document.getElementById('report-committees-body');
+            const supSection = document.getElementById('supervisors-section');
+            const supList = document.getElementById('supervisors-list');
+            const resSection = document.getElementById('reserve-section');
+            const resList = document.getElementById('reserve-list');
+            const corSection = document.getElementById('correction-section');
+            const corList = document.getElementById('correction-list');
+            const secSection = document.getElementById('seconded-section');
+            const secList = document.getElementById('seconded-list');
+            const adminSection = document.getElementById('admin-control-section');
+            const adminList = document.getElementById('admin-control-list');
+            const periodSection = document.getElementById('period-excluded-section');
+            const periodList = document.getElementById('period-excluded-list');
+
+            if (!day) {
+                document.getElementById('print-day-title').textContent = 'لم يتم إنشاء توزيع بعد';
+                document.getElementById('print-exam-meta').textContent = '';
+                document.getElementById('print-committees-count').textContent = '0';
+                document.getElementById('print-per-committee').textContent = document.getElementById('invigilators-per-committee').value;
+                document.getElementById('print-supervisors-count').textContent = '0';
+                supSection.classList.add('hidden');
+                resSection.classList.add('hidden');
+                corSection.classList.add('hidden');
+                secSection.classList.add('hidden');
+                adminSection.classList.add('hidden');
+                if (periodSection) periodSection.classList.add('hidden');
+                tbody.innerHTML = '<tr><td colspan="4" class="border border-gray-800 py-8 text-gray-500 font-bold">أضف أسماء المعلمين ثم اضغط على زر "إنشاء وتوزيع هذا اليوم / الفترة" لعرض الكشف.</td></tr>';
+                return;
+            }
+
+            document.getElementById('print-day-title').textContent = `${day.label} (${day.dayOfWeek || ''}${day.examPeriodLabel ? ' - ' + day.examPeriodLabel : ''}) - ${day.gradeName || ''}`;
+            document.getElementById('print-exam-meta').textContent = day.examSubjectsRaw ? `مواد الاختبار (المستبعدة للتصحيح): ${day.examSubjectsRaw}` : '';
+            document.getElementById('print-committees-count').textContent = day.committeesCount;
+            document.getElementById('print-per-committee').textContent = day.perCommittee;
+
+            let totalSups = 0;
+            const supLines = [];
+            Object.entries(day.supervisorsByFloor || {}).forEach(([floorNum, list]) => {
+                if (list && list.length > 0) {
+                    totalSups += list.length;
+                    supLines.push(`<div><strong>الدور (${floorNum}):</strong> ${list.map(x => escapeHtml(x.name)).join(' — ')}</div>`);
+                }
+            });
+            document.getElementById('print-supervisors-count').textContent = totalSups;
+
+            tbody.innerHTML = (day.committees || []).map((c, idx) => {
+                const names = (c.invigilators || [])
+                    .map(inv => `${escapeHtml(inv.name)}${inv.groundFloorOnly ? ' <span class="text-[10px] text-teal-700 font-extrabold">(أرضي)</span>' : ''}${inv.isRepeat ? ' <span class="text-[10px] text-amber-700 font-extrabold">(مكرر)</span>' : ''}`)
+                    .join('   —   ');
+                return `
+                    <tr class="${idx % 2 === 0 ? 'bg-white' : 'bg-gray-50/70'}">
+                        <td class="border border-gray-800 py-2 px-3 font-extrabold">لجنة ${c.committeeNum}${c.isGroundFloor ? '<div class="text-[10px] text-teal-700">دور أرضي</div>' : ''}</td>
+                        <td class="border border-gray-800 py-2 px-3 text-right font-semibold">${names}</td>
+                        <td class="border border-gray-800 py-2 px-3"></td>
+                        <td class="border border-gray-800 py-2 px-3"></td>
+                    </tr>
+                `;
+            }).join('');
+
+            if (supLines.length > 0) {
+                supSection.classList.remove('hidden');
+                supList.innerHTML = supLines.join('');
+            } else {
+                supSection.classList.add('hidden');
+            }
+
+            if (day.reserve && day.reserve.length > 0) {
+                resSection.classList.remove('hidden');
+                resList.textContent = day.reserve.map(r => `${r.name} (${r.subject})`).join('   —   ');
+            } else {
+                resSection.classList.add('hidden');
+            }
+
+            if (day.excludedForCorrection && day.excludedForCorrection.length > 0) {
+                corSection.classList.remove('hidden');
+                corList.textContent = day.excludedForCorrection.map(c => `${c.name} (${c.subject})`).join('   —   ');
+            } else {
+                corSection.classList.add('hidden');
+            }
+
+            if (day.excludedForSeconded && day.excludedForSeconded.length > 0) {
+                secSection.classList.remove('hidden');
+                secList.textContent = day.excludedForSeconded.map(c => `${c.name} (${c.subject})`).join('   —   ');
+            } else {
+                secSection.classList.add('hidden');
+            }
+
+            if (day.excludedForAdminControl && day.excludedForAdminControl.length > 0) {
+                adminSection.classList.remove('hidden');
+                adminList.textContent = day.excludedForAdminControl.map(c => `${c.name} (${c.subject})`).join('   —   ');
+            } else {
+                adminSection.classList.add('hidden');
+            }
+
+            if (periodSection) {
+                if (day.excludedForPeriod && day.excludedForPeriod.length > 0) {
+                    periodSection.classList.remove('hidden');
+                    periodList.textContent = day.excludedForPeriod.map(c => `${c.name} (${c.subject})`).join('   —   ');
+                } else {
+                    periodSection.classList.add('hidden');
+                }
+            }
+        }
+
+        function exportCurrentDayToExcel() {
+            const day = state.days[state.selectedDayIndex];
+            if (!day) {
+                showToast('لا يوجد توزيع معروض للتصدير', 'error');
+                return;
+            }
+            const rows = (day.committees || []).map(c => ({
+                'رقم اللجنة': `لجنة ${c.committeeNum}`,
+                'الملاحظون': (c.invigilators || []).map(i => i.name).join(' - '),
+                'التوقيع': '',
+                'ملاحظات': ''
+            }));
+            const ws = XLSX.utils.json_to_sheet(rows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'توزيع_اللجان');
+            XLSX.writeFile(wb, `توزيع_الملاحظين_${day.label.replace(/\s+/g, '_')}.xlsx`);
+            showToast('تم تصدير الكشف إلى ملف Excel بنجاح', 'success');
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgColors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white',
+                info: 'bg-gray-800 text-white'
+            };
+            toast.className = `${bgColors[type] || bgColors.info} px-4 py-2.5 rounded-xl shadow-lg font-bold text-xs sm:text-sm flex items-center gap-2 transition-all duration-300`;
+            toast.innerHTML = `<span>${type === 'success' ? '✅' : type === 'error' ? '❌' : 'ℹ️'}</span><span>${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        function escapeHtml(str) {
+            if (str === undefined || str === null) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+    </script>
+</body>
+</html>

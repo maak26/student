@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>استمارات صرف الحصص الزائدة والأجر بالحصة</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- خط Cairo العربي -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <!-- مكتبة SheetJS لتصدير Excel -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- مكتبة ExcelJS للحفاظ على تنسيق وألوان وحدود ومعادلات القالب الرسمي 100% -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
+    <style>
+        body {
+            font-family: 'Cairo', sans-serif;
+            background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+            min-height: 100vh;
+        }
+        @media print {
+            @page {
+                size: A4 landscape;
+                margin: 8mm;
+            }
+            body {
+                background: #fff !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                font-size: 10.5px !important;
+            }
+            .no-print { display: none !important; }
+            .print-sheet {
+                box-shadow: none !important;
+                border: none !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+        }
+    </style>
+</head>
+<body class="text-gray-800 antialiased pb-14">
+
+    <!-- حاوية الرسائل التنبيهية -->
+    <div id="toast-container" class="fixed top-5 left-5 z-50 flex flex-col gap-2 no-print"></div>
+
+    <!-- الشريط العلوي -->
+    <header class="bg-gradient-to-l from-slate-900 via-indigo-900 to-blue-900 text-white shadow-lg no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center text-2xl">💰</div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-extrabold">نظام استمارات صرف الحصص الزائدة والأجر بالحصة</h1>
+                    <p class="text-xs text-blue-200 font-semibold mt-0.5">
+                        مربوط تلقائياً بقاعدة بيانات المعلمين (اختر المعلم + نوعه + عدد الحصص لينزل تلقائياً في الشيت المخصص)
+                    </p>
+                </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="loadTeachersFromSharedDB(true)" class="bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold py-2 px-3.5 rounded-xl text-xs transition flex items-center gap-1.5">
+                    <span>🔄</span><span>تحديث من قاعدة المعلمين</span>
+                </button>
+                <button type="button" onclick="exportActiveSheetToExcel()" class="bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold py-2 px-4 rounded-xl text-xs shadow transition flex items-center gap-1.5">
+                    <span>📊</span><span>تصدير الاستمارة الحالية Excel</span>
+                </button>
+                <button type="button" onclick="window.print()" class="bg-white text-indigo-950 hover:bg-blue-50 font-extrabold py-2 px-4 rounded-xl text-xs shadow transition flex items-center gap-1.5">
+                    <span>🖨️</span><span>طباعة للختم</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+
+        <!-- إعدادات الترويسة فقط (بدون أي حسابات مالية) -->
+        <section class="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 no-print space-y-4">
+            <h2 class="text-sm font-extrabold text-gray-900 border-b pb-2 flex items-center gap-2">
+                <span>⚙️</span><span>إعدادات الترويسة (الحسابات متروكة لفورميولا الإدارة التعليمية في الشيت)</span>
+            </h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">الشهر / الفترة:</label>
+                    <input type="text" id="sheet-month" value="سبتمبر 2025" oninput="saveSettingsAndRender()" class="w-full bg-gray-50 border border-gray-300 rounded-xl p-2 text-sm font-bold text-center">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">الإدارة التعليمية:</label>
+                    <input type="text" id="header-admin" value="إدارة المنصورة التعليمية" oninput="saveSettingsAndRender()" class="w-full bg-gray-50 border border-gray-300 rounded-xl p-2 text-xs font-bold">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">اسم المدرسة:</label>
+                    <input type="text" id="header-school" value="مدرسة أم المؤمنين الثانوية" oninput="saveSettingsAndRender()" class="w-full bg-gray-50 border border-gray-300 rounded-xl p-2 text-xs font-bold">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">اسم مدير المدرسة:</label>
+                    <input type="text" id="header-principal" value="أ/ سحر عبد العزيز" oninput="saveSettingsAndRender()" class="w-full bg-gray-50 border border-gray-300 rounded-xl p-2 text-xs font-bold">
+                </div>
+            </div>
+        </section>
+
+        <!-- قسم رفع قالب الإكسل الرسمي للإدارة وتحديد أعمدة التفريغ -->
+        <section class="bg-amber-50/70 rounded-2xl shadow-sm border border-amber-200 p-5 no-print space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 pb-2">
+                <h2 class="text-sm font-extrabold text-amber-950 flex items-center gap-2">
+                    <span>📎</span><span>رفع قالب الشيت الرسمي للإدارة (للتفريغ داخل نفس الملف دون تغيير شكله أو معادلاته)</span>
+                </h2>
+                <span id="template-status-badge" class="text-xs font-bold px-2.5 py-1 rounded-full bg-gray-200 text-gray-700">
+                    لم يتم رفع قالب للاستمارة الحالية بعد
+                </span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+                <div class="lg:col-span-2">
+                    <label class="block text-xs font-bold text-amber-950 mb-1">اختر ملف القالب الرسمي (.xlsx / .xlsm):</label>
+                    <input type="file" id="template-file-input" accept=".xlsx,.xlsm,.xls" onchange="handleTemplateUpload(event)" class="w-full bg-white border border-amber-300 rounded-xl p-1.5 text-xs font-bold cursor-pointer">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-amber-950 mb-1">رقم/اسم الورقة (Sheet):</label>
+                    <input type="text" id="tpl-sheet-name" value="1" placeholder="1 أو اسم الشيت" oninput="saveTemplateConfig()" class="w-full bg-white border border-amber-300 rounded-xl p-2 text-xs font-bold text-center">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-amber-950 mb-1">أول صف للبيانات:</label>
+                    <input type="number" id="tpl-start-row" value="8" min="1" oninput="saveTemplateConfig()" class="w-full bg-white border border-amber-300 rounded-xl p-2 text-xs font-bold text-center">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-amber-950 mb-1">عمود الاسم / الرقم القومي / الحصص:</label>
+                    <div class="grid grid-cols-3 gap-1">
+                        <input type="text" id="tpl-col-name" value="B" maxlength="2" title="عمود الاسم" placeholder="B" oninput="saveTemplateConfig()" class="bg-white border border-amber-300 rounded-lg p-2 text-xs font-extrabold text-center uppercase">
+                        <input type="text" id="tpl-col-nid" value="C" maxlength="2" title="عمود الرقم القومي" placeholder="C" oninput="saveTemplateConfig()" class="bg-white border border-amber-300 rounded-lg p-2 text-xs font-extrabold text-center uppercase">
+                        <input type="text" id="tpl-col-hours" value="D" maxlength="2" title="عمود عدد الحصص" placeholder="D" oninput="saveTemplateConfig()" class="bg-white border border-amber-300 rounded-lg p-2 text-xs font-extrabold text-center uppercase">
+                    </div>
+                </div>
+                <div>
+                    <button type="button" onclick="exportUsingOfficialTemplate()" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-extrabold py-2.5 px-3 rounded-xl text-xs shadow transition">
+                        📥 تفريغ وتصدير في القالب الرسمي
+                    </button>
+                </div>
+            </div>
+            <p class="text-[11px] font-semibold text-amber-900/80">
+                * يمكنك تحديد عمود الاسم (مثلاً <strong>B</strong>)، والرقم القومي (مثلاً <strong>C</strong>)، وعدد الحصص (مثلاً <strong>D</strong>) وأول صف يبدأ منه الجدول، ثم الضغط على «تفريغ وتصدير في القالب الرسمي» ليتم إنزال البيانات داخل نفس الشيت تماماً مع بقاء المعادلات.
+            </p>
+        </section>
+
+        <!-- فورم اختيار المعلمين وتحديد الفئة وعدد الحصص -->
+        <section class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden no-print">
+            <div class="bg-indigo-50 px-5 py-3.5 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-3">
+                <h2 class="text-sm sm:text-base font-extrabold text-indigo-950 flex items-center gap-2">
+                    <span>☑️</span><span>فورم اختيار المعلمين وتوزيعهم على الاستمارات</span>
+                </h2>
+                <div class="flex flex-wrap items-center gap-2">
+                    <input type="text" id="search-teacher" oninput="renderSelectionList()" placeholder="🔍 بحث باسم المعلم أو التخصص..." class="bg-white border border-indigo-200 rounded-xl px-3 py-1.5 text-xs font-bold w-56 outline-none">
+                    <button type="button" onclick="resetAllSelectionsAndHours()" class="bg-amber-500 hover:bg-amber-600 text-white font-bold py-1.5 px-3 rounded-xl text-xs transition" title="إزالة علامات التحديد وتصفير الحصص لبدء شهر جديد">
+                        🔄 تصفير العلامات والحصص
+                    </button>
+                    <button type="button" onclick="toggleQuickAddBox()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-1.5 px-3 rounded-xl text-xs transition">
+                        ➕ إضافة معلم سريعاً
+                    </button>
+                </div>
+            </div>
+
+            <!-- إضافة معلم سريع يدوياً عند الحاجة -->
+            <div id="quick-add-box" class="hidden bg-slate-50 border-b border-gray-200 p-4">
+                <div class="grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end">
+                    <div class="sm:col-span-2">
+                        <label class="block text-[11px] font-bold text-gray-600 mb-1">اسم المعلم:</label>
+                        <input type="text" id="qa-name" placeholder="الاسم رباعي" class="w-full bg-white border border-gray-300 rounded-lg p-2 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-gray-600 mb-1">التخصص:</label>
+                        <input type="text" id="qa-subject" placeholder="مثال: رياضيات" class="w-full bg-white border border-gray-300 rounded-lg p-2 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-gray-600 mb-1">الرقم القومي:</label>
+                        <input type="text" id="qa-nid" placeholder="14 رقم" class="w-full bg-white border border-gray-300 rounded-lg p-2 text-xs font-mono">
+                    </div>
+                    <button type="button" onclick="addQuickTeacher()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-4 rounded-lg text-xs">
+                        حفظ وإضافة
+                    </button>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto max-h-80 overflow-y-auto">
+                <table class="w-full text-xs sm:text-sm text-center border-collapse min-w-[780px]">
+                    <thead class="bg-gray-100 text-gray-800 font-extrabold sticky top-0 border-b border-gray-300 z-10">
+                        <tr>
+                            <th class="py-2.5 px-2 w-12">إدراج</th>
+                            <th class="py-2.5 px-3 text-right">اسم المعلم</th>
+                            <th class="py-2.5 px-2">التخصص</th>
+                            <th class="py-2.5 px-2 w-40">نوع المعلم (الاستمارة)</th>
+                            <th class="py-2.5 px-2 w-28">عدد الحصص</th>
+                            <th class="py-2.5 px-2 w-32">المستحق التقديري</th>
+                        </tr>
+                    </thead>
+                    <tbody id="selection-table-body" class="divide-y divide-gray-100 bg-white">
+                        <!-- يتم توليد الصفوف تلقائياً -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- تبويبات التنقل بين الاستمارات الثلاث بنفس المسميات الرسمية -->
+        <section class="flex flex-wrap gap-2.5 no-print" id="sheet-tabs">
+            <button type="button" onclick="switchActiveSheet('regular')" id="tab-regular" class="bg-blue-600 text-white font-extrabold py-2.5 px-4 rounded-xl text-xs sm:text-sm shadow transition flex items-center gap-2">
+                <span>1️⃣ استمارة صرف المعلمين حصص زائدة (2).xlsx</span>
+                <span id="count-regular" class="bg-white/25 px-2 py-0.5 rounded-full text-xs">0</span>
+            </button>
+            <button type="button" onclick="switchActiveSheet('retired')" id="tab-retired" class="bg-white hover:bg-gray-100 text-gray-800 border border-gray-200 font-extrabold py-2.5 px-4 rounded-xl text-xs sm:text-sm transition flex items-center gap-2">
+                <span>2️⃣ استمارة صرف المعلمين بالمعاش سبتمبر 2025.xlsx</span>
+                <span id="count-retired" class="bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full text-xs">0</span>
+            </button>
+            <button type="button" onclick="switchActiveSheet('graduate')" id="tab-graduate" class="bg-white hover:bg-gray-100 text-gray-800 border border-gray-200 font-extrabold py-2.5 px-4 rounded-xl text-xs sm:text-sm transition flex items-center gap-2">
+                <span>3️⃣ استمارة صرف المستجدين حديثي التخرج</span>
+                <span id="count-graduate" class="bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-full text-xs">0</span>
+            </button>
+        </section>
+
+        <!-- منطقة عرض وطباعة الاستمارة المختارة -->
+        <section class="bg-white rounded-2xl shadow-md border border-gray-200 p-6 sm:p-8 print-sheet">
+            <!-- الترويسة الرسمية -->
+            <div class="flex flex-col sm:flex-row justify-between items-start gap-4 border-b-2 border-gray-800 pb-4 mb-5">
+                <div class="text-right font-bold text-xs sm:text-sm space-y-1">
+                    <p>مديرية التربية والتعليم</p>
+                    <p id="print-admin">إدارة المنصورة التعليمية</p>
+                    <p id="print-school">مدرسة أم المؤمنين الثانوية</p>
+                </div>
+                <div class="text-center self-center space-y-1">
+                    <h2 id="print-sheet-title" class="text-base sm:text-xl font-extrabold underline decoration-2 underline-offset-4">
+                        استمارة صرف المعلمين حصص زائدة (2).xlsx
+                    </h2>
+                    <p class="text-xs sm:text-sm font-bold text-gray-700">عن شهر: <span id="print-month">سبتمبر 2025</span></p>
+                </div>
+                <div class="border border-gray-400 rounded-lg p-2.5 text-xs font-bold bg-gray-50 min-w-[175px] space-y-1">
+                    <div class="flex justify-between"><span>عدد المعلمين:</span><span id="print-total-count">0</span></div>
+                    <div class="flex justify-between"><span>إجمالي الحصص:</span><span id="print-total-hours">0</span></div>
+                </div>
+            </div>
+
+            <!-- جدول الاستمارة (تفريغ الأسماء وعدد الحصص فقط) -->
+            <div class="overflow-x-auto">
+                <table class="w-full border-collapse border border-gray-800 text-xs sm:text-sm text-center">
+                    <thead>
+                        <tr class="bg-gray-200 text-gray-900 font-extrabold">
+                            <th class="border border-gray-800 py-2 px-2 w-10">م</th>
+                            <th class="border border-gray-800 py-2 px-3 text-right">اسم المعلم</th>
+                            <th class="border border-gray-800 py-2 px-2">الكود</th>
+                            <th class="border border-gray-800 py-2 px-2">الرقم القومي</th>
+                            <th class="border border-gray-800 py-2 px-2">التخصص</th>
+                            <th class="border border-gray-800 py-2 px-2 w-28">عدد الحصص</th>
+                            <th class="border border-gray-800 py-2 px-2 w-32">التوقيع</th>
+                        </tr>
+                    </thead>
+                    <tbody id="payroll-sheet-body"></tbody>
+                    <tfoot id="payroll-sheet-foot" class="bg-gray-100 font-extrabold"></tfoot>
+                </table>
+            </div>
+
+            <!-- التوقيعات والختم -->
+            <div class="grid grid-cols-3 gap-4 mt-10 pt-4 text-center font-bold text-xs sm:text-sm">
+                <div>
+                    <p class="mb-8">شئون العاملين / الماهيات</p>
+                    <p class="text-gray-400">................................</p>
+                </div>
+                <div>
+                    <p class="mb-8">وكيل المدرسة</p>
+                    <p class="text-gray-400">................................</p>
+                </div>
+                <div>
+                    <p class="mb-2">يعتمد،، مدير المدرسة</p>
+                    <p id="print-principal" class="text-sm sm:text-base font-extrabold mt-4">أ/ سحر عبد العزيز</p>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        const SHARED_TEACHERS_DB_KEY = 'school_teachers_shared_db_v1';
+        const PAYROLL_STORAGE_KEY = 'extra_classes_payroll_state_v1';
+
+        const SHEET_META = {
+            regular: {
+                title: 'استمارة صرف المعلمين حصص زائدة (2).xlsx',
+                exportFile: 'استمارة صرف المعلمين حصص زائدة (2).xlsx',
+                label: 'عادي'
+            },
+            retired: {
+                title: 'استمارة صرف المعلمين بالمعاش سبتمبر 2025.xlsx',
+                exportFile: 'استمارة صرف المعلمين بالمعاش سبتمبر 2025.xlsx',
+                label: 'معاش'
+            },
+            graduate: {
+                title: 'استمارة صرف المستجدين حديثي التخرج',
+                exportFile: 'استمارة صرف المستجدين حديثي التخرج.xlsx',
+                label: 'حديث التخرج'
+            }
+        };
+
+        // تخزين القوالب الرسمية المرفوعة في الذاكرة للجلسة الحالية
+        const uploadedTemplates = {
+            regular: null,
+            retired: null,
+            graduate: null
+        };
+
+        let teachers = [];
+        let payrollState = {
+            activeSheet: 'regular',
+            settings: {
+                month: 'سبتمبر 2025',
+                admin: 'إدارة المنصورة التعليمية',
+                school: 'مدرسة أم المؤمنين الثانوية',
+                principal: 'أ/ سحر عبد العزيز'
+            },
+            templateConfigs: {
+                regular: { sheetName: '1', startRow: 8, colName: 'B', colNid: 'C', colHours: 'D' },
+                retired: { sheetName: '1', startRow: 8, colName: 'B', colNid: 'C', colHours: 'D' },
+                graduate: { sheetName: '1', startRow: 8, colName: 'B', colNid: 'C', colHours: 'D' }
+            },
+            // خريطة حالة كل معلم: { [teacherId]: { selected: bool, category: 'regular'|'retired'|'graduate', hours: number } }
+            entries: {}
+        };
+
+        window.onload = function () {
+            loadPayrollState();
+            loadTeachersFromSharedDB(false);
+            syncSettingsInputs();
+            renderAll();
+        };
+
+        function loadPayrollState() {
+            try {
+                const raw = localStorage.getItem(PAYROLL_STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed.settings) payrollState.settings = { ...payrollState.settings, ...parsed.settings };
+                    if (parsed.templateConfigs) payrollState.templateConfigs = { ...payrollState.templateConfigs, ...parsed.templateConfigs };
+                    if (parsed.entries) payrollState.entries = parsed.entries;
+                    if (parsed.activeSheet) payrollState.activeSheet = parsed.activeSheet;
+                }
+            } catch (e) {
+                console.error('Error loading payroll state:', e);
+            }
+        }
+
+        function savePayrollState() {
+            try {
+                localStorage.setItem(PAYROLL_STORAGE_KEY, JSON.stringify(payrollState));
+            } catch (e) {
+                console.error('Error saving payroll state:', e);
+            }
+        }
+
+        function loadTeachersFromSharedDB(notify = false) {
+            try {
+                const raw = localStorage.getItem(SHARED_TEACHERS_DB_KEY);
+                if (raw) {
+                    const list = JSON.parse(raw);
+                    if (Array.isArray(list)) {
+                        teachers = list;
+                        // ضمان وجود مدخل مبدئي لكل معلم دون مسح اختياراته السابقة
+                        teachers.forEach(t => {
+                            if (!payrollState.entries[t.id]) {
+                                const defaultCat = inferCategoryFromTeacher(t);
+                                payrollState.entries[t.id] = {
+                                    selected: false,
+                                    category: defaultCat,
+                                    hours: 0
+                                };
+                            }
+                        });
+                        if (notify) showToast(`تم تحديث القائمة (${teachers.length} معلم) من قاعدة البيانات`, 'success');
+                    }
+                } else if (notify) {
+                    showToast('قاعدة بيانات المعلمين فارغة حالياً. أضف معلمين من برنامج بيانات المعلمين أو استخدم الإضافة السريعة.', 'info');
+                }
+            } catch (e) {
+                console.error('Error reading shared DB:', e);
+            }
+            if (notify) renderAll();
+        }
+
+        function inferCategoryFromTeacher(t) {
+            const text = `${t.status || ''} ${t.jobTitle || ''} ${t.notes || ''}`;
+            if (text.includes('معاش')) return 'retired';
+            if (text.includes('مستجد') || text.includes('حديث') || text.includes('متعاقد')) return 'graduate';
+            return 'regular';
+        }
+
+        function syncSettingsInputs() {
+            const s = payrollState.settings;
+            document.getElementById('sheet-month').value = s.month;
+            document.getElementById('header-admin').value = s.admin;
+            document.getElementById('header-school').value = s.school;
+            document.getElementById('header-principal').value = s.principal;
+        }
+
+        function saveSettingsAndRender() {
+            payrollState.settings = {
+                month: document.getElementById('sheet-month').value.trim(),
+                admin: document.getElementById('header-admin').value.trim(),
+                school: document.getElementById('header-school').value.trim(),
+                principal: document.getElementById('header-principal').value.trim()
+            };
+            savePayrollState();
+            renderAll();
+        }
+
+        function toggleQuickAddBox() {
+            document.getElementById('quick-add-box').classList.toggle('hidden');
+        }
+
+        function resetAllSelectionsAndHours() {
+            Object.keys(payrollState.entries).forEach(id => {
+                payrollState.entries[id].selected = false;
+                payrollState.entries[id].hours = 0;
+            });
+            savePayrollState();
+            renderAll();
+            showToast('تم تصفير جميع علامات التحديد وعدد الحصص لبدء شهر جديد', 'info');
+        }
+
+        function addQuickTeacher() {
+            const name = document.getElementById('qa-name').value.trim();
+            const subject = document.getElementById('qa-subject').value.trim() || 'عام';
+            const nationalId = document.getElementById('qa-nid').value.trim();
+            if (!name) {
+                showToast('يرجى إدخال اسم المعلم', 'error');
+                return;
+            }
+            const newTeacher = {
+                id: 't_qa_' + Date.now(),
+                name,
+                subject,
+                nationalId,
+                code: '',
+                status: 'على رأس العمل',
+                availableDays: ['السبت', 'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس']
+            };
+            teachers.unshift(newTeacher);
+            try {
+                localStorage.setItem(SHARED_TEACHERS_DB_KEY, JSON.stringify(teachers));
+            } catch (e) {}
+
+            payrollState.entries[newTeacher.id] = {
+                selected: true,
+                category: payrollState.activeSheet,
+                hours: 0
+            };
+            document.getElementById('qa-name').value = '';
+            document.getElementById('qa-subject').value = '';
+            document.getElementById('qa-nid').value = '';
+            document.getElementById('quick-add-box').classList.add('hidden');
+            savePayrollState();
+            renderAll();
+            showToast(`تمت إضافة "${name}" وحفظه في قاعدة البيانات المشتركة`, 'success');
+        }
+
+        function updateTeacherEntry(teacherId, field, value) {
+            if (!payrollState.entries[teacherId]) {
+                payrollState.entries[teacherId] = { selected: false, category: 'regular', hours: 0 };
+            }
+            if (field === 'hours') {
+                const h = Math.max(0, parseFloat(value) || 0);
+                payrollState.entries[teacherId].hours = h;
+                if (h > 0) payrollState.entries[teacherId].selected = true;
+            } else {
+                payrollState.entries[teacherId][field] = value;
+            }
+            savePayrollState();
+            renderAll();
+        }
+
+        function switchActiveSheet(sheetKey) {
+            payrollState.activeSheet = sheetKey;
+            savePayrollState();
+            renderAll();
+        }
+
+        function saveTemplateConfig() {
+            const key = payrollState.activeSheet;
+            if (!payrollState.templateConfigs) payrollState.templateConfigs = {};
+            payrollState.templateConfigs[key] = {
+                sheetName: (document.getElementById('tpl-sheet-name').value || '1').trim(),
+                startRow: Math.max(1, parseInt(document.getElementById('tpl-start-row').value, 10) || 8),
+                colName: (document.getElementById('tpl-col-name').value || 'B').trim().toUpperCase(),
+                colNid: (document.getElementById('tpl-col-nid').value || 'C').trim().toUpperCase(),
+                colHours: (document.getElementById('tpl-col-hours').value || 'D').trim().toUpperCase()
+            };
+            savePayrollState();
+        }
+
+        function syncTemplateConfigUI() {
+            const key = payrollState.activeSheet;
+            const cfg = (payrollState.templateConfigs && payrollState.templateConfigs[key]) || {
+                sheetName: '1', startRow: 8, colName: 'B', colNid: 'C', colHours: 'D'
+            };
+            document.getElementById('tpl-sheet-name').value = cfg.sheetName;
+            document.getElementById('tpl-start-row').value = cfg.startRow;
+            document.getElementById('tpl-col-name').value = cfg.colName;
+            document.getElementById('tpl-col-nid').value = cfg.colNid;
+            document.getElementById('tpl-col-hours').value = cfg.colHours;
+
+            const badge = document.getElementById('template-status-badge');
+            const tpl = uploadedTemplates[key];
+            if (tpl) {
+                badge.textContent = `✅ القالب جاهز: ${tpl.fileName}`;
+                badge.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800';
+            } else {
+                badge.textContent = 'لم يتم رفع قالب للاستمارة الحالية بعد';
+                badge.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-gray-200 text-gray-700';
+            }
+        }
+
+        function handleTemplateUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const key = payrollState.activeSheet;
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                uploadedTemplates[key] = {
+                    fileName: file.name,
+                    buffer: e.target.result
+                };
+                syncTemplateConfigUI();
+                showToast(`تم حفظ القالب "${file.name}" لهذه الاستمارة بنجاح`, 'success');
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        async function exportUsingOfficialTemplate() {
+            const key = payrollState.activeSheet;
+            const tpl = uploadedTemplates[key];
+            if (!tpl) {
+                showToast('يرجى رفع قالب الشيت الرسمي (.xlsx) أولاً لهذه الاستمارة', 'error');
+                return;
+            }
+            const items = getSheetTeachers(key);
+            if (items.length === 0) {
+                showToast('لا يوجد معلمون مضافون في هذه الاستمارة للتفريغ', 'error');
+                return;
+            }
+            saveTemplateConfig();
+            const cfg = payrollState.templateConfigs[key];
+            try {
+                const wb = new ExcelJS.Workbook();
+                await wb.xlsx.load(tpl.buffer.slice(0));
+
+                // إجبار برنامج Excel على إعادة حساب جميع المعادلات والفورميولا فور فتح الملف
+                wb.calcProperties = wb.calcProperties || {};
+                wb.calcProperties.fullCalcOnLoad = true;
+
+                let ws = null;
+                const sheetNum = parseInt(cfg.sheetName, 10);
+                if (!isNaN(sheetNum) && sheetNum >= 1 && wb.worksheets[sheetNum - 1]) {
+                    ws = wb.worksheets[sheetNum - 1];
+                } else {
+                    ws = wb.getWorksheet(cfg.sheetName) || wb.worksheets[0];
+                }
+
+                if (!ws) {
+                    showToast('تعذر العثور على الورقة المحددة داخل القالب', 'error');
+                    return;
+                }
+
+                items.forEach((row, idx) => {
+                    const rNum = cfg.startRow + idx;
+                    if (cfg.colName) ws.getCell(`${cfg.colName}${rNum}`).value = row.teacher.name || '';
+                    if (cfg.colNid) ws.getCell(`${cfg.colNid}${rNum}`).value = row.teacher.nationalId || '';
+                    if (cfg.colHours) ws.getCell(`${cfg.colHours}${rNum}`).value = Number(row.hours) || 0;
+                });
+
+                const outBuffer = await wb.xlsx.writeBuffer();
+                const blob = new Blob([outBuffer], {
+                    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = SHEET_META[key].exportFile;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast(`تم تفريغ وتصدير "${SHEET_META[key].exportFile}" بنفس تنسيق ومعادلات القالب الأصلي`, 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('حدث خطأ أثناء تعديل القالب. تأكد من أن الملف بصيغة .xlsx', 'error');
+            }
+        }
+
+        function renderAll() {
+            syncTemplateConfigUI();
+            renderSelectionList();
+            renderTabs();
+            renderActiveSheet();
+        }
+
+        function getSheetTeachers(category) {
+            return teachers
+                .filter(t => {
+                    const entry = payrollState.entries[t.id];
+                    return entry && entry.selected && entry.category === category;
+                })
+                .map(t => ({
+                    teacher: t,
+                    hours: Number((payrollState.entries[t.id] && payrollState.entries[t.id].hours) || 0)
+                }));
+        }
+
+        function renderSelectionList() {
+            const tbody = document.getElementById('selection-table-body');
+            if (!tbody) return;
+            const q = (document.getElementById('search-teacher').value || '').trim().toLowerCase();
+
+            const filtered = teachers.filter(t =>
+                !q ||
+                (t.name || '').toLowerCase().includes(q) ||
+                (t.subject || '').toLowerCase().includes(q) ||
+                (t.nationalId || '').toLowerCase().includes(q)
+            );
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="6" class="py-8 text-center text-gray-400 font-bold">
+                            لا يوجد معلمون حالياً. اضغط «تحديث من قاعدة المعلمين» بالأعلى أو استخدم «إضافة معلم سريعاً».
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(t => {
+                const entry = payrollState.entries[t.id] || { selected: false, category: 'regular', hours: 0 };
+                return `
+                    <tr class="hover:bg-indigo-50/40 transition">
+                        <td class="py-2 px-2">
+                            <input type="checkbox" ${entry.selected ? 'checked' : ''} onchange="updateTeacherEntry('${t.id}', 'selected', this.checked)" class="w-4 h-4 accent-indigo-600 cursor-pointer">
+                        </td>
+                        <td class="py-2 px-3 text-right font-bold text-gray-900">${escapeHtml(t.name)}</td>
+                        <td class="py-2 px-2 text-xs text-gray-600">${escapeHtml(t.subject || 'عام')}</td>
+                        <td class="py-2 px-2">
+                            <select onchange="updateTeacherEntry('${t.id}', 'category', this.value)" class="bg-gray-50 border border-gray-300 rounded-lg p-1 text-xs font-bold">
+                                <option value="regular" ${entry.category === 'regular' ? 'selected' : ''}>عادي (حصص زائدة)</option>
+                                <option value="retired" ${entry.category === 'retired' ? 'selected' : ''}>بالمعاش</option>
+                                <option value="graduate" ${entry.category === 'graduate' ? 'selected' : ''}>حديث التخرج</option>
+                            </select>
+                        </td>
+                        <td class="py-2 px-2">
+                            <input type="number" min="0" step="0.5" value="${entry.hours || 0}" onchange="updateTeacherEntry('${t.id}', 'hours', this.value)" class="w-20 bg-gray-50 border border-gray-300 rounded-lg p-1 text-xs font-extrabold text-center">
+                        </td>
+                        <td class="py-2 px-2 text-[11px] font-bold text-gray-500">حسب فورميولا الشيت</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderTabs() {
+            ['regular', 'retired', 'graduate'].forEach(key => {
+                const count = getSheetTeachers(key).length;
+                document.getElementById(`count-${key}`).textContent = count;
+                const btn = document.getElementById(`tab-${key}`);
+                if (key === payrollState.activeSheet) {
+                    btn.className = 'bg-indigo-600 text-white font-extrabold py-2.5 px-4 rounded-xl text-xs sm:text-sm shadow transition flex items-center gap-2';
+                } else {
+                    btn.className = 'bg-white hover:bg-gray-100 text-gray-800 border border-gray-200 font-extrabold py-2.5 px-4 rounded-xl text-xs sm:text-sm transition flex items-center gap-2';
+                }
+            });
+        }
+
+        function renderActiveSheet() {
+            const key = payrollState.activeSheet;
+            const meta = SHEET_META[key];
+            const items = getSheetTeachers(key);
+            const s = payrollState.settings;
+
+            document.getElementById('print-admin').textContent = s.admin;
+            document.getElementById('print-school').textContent = s.school;
+            document.getElementById('print-principal').textContent = s.principal;
+            document.getElementById('print-month').textContent = s.month;
+            document.getElementById('print-sheet-title').textContent = meta.title;
+
+            let totalHours = 0;
+
+            const tbody = document.getElementById('payroll-sheet-body');
+            if (items.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="border border-gray-800 py-8 text-center text-gray-400 font-bold">
+                            لا يوجد معلمون مضافون في هذه الاستمارة حالياً. ضع علامة ✓ بجانب اسم المعلم واختر نوعه (${meta.label}) وأدخل عدد الحصص.
+                        </td>
+                    </tr>
+                `;
+            } else {
+                tbody.innerHTML = items.map((row, i) => {
+                    totalHours += row.hours;
+                    return `
+                        <tr class="${i % 2 === 0 ? 'bg-white' : 'bg-gray-50/70'}">
+                            <td class="border border-gray-800 py-2 px-2 font-bold">${i + 1}</td>
+                            <td class="border border-gray-800 py-2 px-3 text-right font-bold">${escapeHtml(row.teacher.name)}</td>
+                            <td class="border border-gray-800 py-2 px-2 font-mono text-xs">${escapeHtml(row.teacher.code || '-')}</td>
+                            <td class="border border-gray-800 py-2 px-2 font-mono text-xs">${escapeHtml(row.teacher.nationalId || '-')}</td>
+                            <td class="border border-gray-800 py-2 px-2 text-xs">${escapeHtml(row.teacher.subject || 'عام')}</td>
+                            <td class="border border-gray-800 py-2 px-2 font-extrabold">${row.hours}</td>
+                            <td class="border border-gray-800 py-2 px-2"></td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+
+            document.getElementById('payroll-sheet-foot').innerHTML = `
+                <tr>
+                    <td colspan="5" class="border border-gray-800 py-2 px-3 text-right">الإجمالـــــي</td>
+                    <td class="border border-gray-800 py-2 px-2">${totalHours}</td>
+                    <td class="border border-gray-800 py-2 px-2"></td>
+                </tr>
+            `;
+
+            document.getElementById('print-total-count').textContent = items.length;
+            document.getElementById('print-total-hours').textContent = totalHours;
+        }
+
+        function exportActiveSheetToExcel() {
+            const key = payrollState.activeSheet;
+            const meta = SHEET_META[key];
+            const items = getSheetTeachers(key);
+            if (items.length === 0) {
+                showToast('الاستمارة فارغة حالياً ولا يمكن تصديرها', 'error');
+                return;
+            }
+            const rows = items.map((row, i) => ({
+                'م': i + 1,
+                'اسم المعلم': row.teacher.name,
+                'الكود': row.teacher.code || '',
+                'الرقم القومي': row.teacher.nationalId || '',
+                'التخصص': row.teacher.subject || 'عام',
+                'عدد الحصص': row.hours,
+                'التوقيع': ''
+            }));
+            const ws = XLSX.utils.json_to_sheet(rows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'الاستمارة');
+            XLSX.writeFile(wb, meta.exportFile);
+            showToast(`تم تصدير "${meta.exportFile}" بنجاح`, 'success');
+        }
+
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white',
+                info: 'bg-slate-800 text-white'
+            };
+            el.className = `${colors[type] || colors.info} px-4 py-2.5 rounded-xl shadow-lg font-bold text-xs sm:text-sm flex items-center gap-2 transition-all duration-300`;
+            el.innerHTML = `<span>${type === 'success' ? '✅' : type === 'error' ? '❌' : 'ℹ️'}</span><span>${msg}</span>`;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                setTimeout(() => el.remove(), 300);
+            }, 3500);
+        }
+
+        function escapeHtml(str) {
+            if (str === undefined || str === null) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>استمارة رقم 5 سلوك - شؤون الطلبة</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- خط Cairo العربي -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: #f1f5f9;
+        }
+        /* تصميم الورقة الرسمية A4 */
+        .behavior-sheet {
+            background: #ffffff;
+            width: 210mm;
+            min-height: 290mm;
+            margin: 0 auto 24px auto;
+            padding: 10mm 10mm 8mm 10mm;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+            border: 1px solid #cbd5e1;
+            box-sizing: border-box;
+            color: #000000;
+        }
+        .sheet-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+        .sheet-table th, .sheet-table td {
+            border: 1.5px solid #000000;
+            text-align: center;
+            vertical-align: middle;
+            padding: 2px;
+            font-size: 11px;
+            font-weight: 700;
+        }
+        .day-cell {
+            height: 25px;
+            font-size: 9px;
+        }
+        .shaded-holiday {
+            background-color: #6b7280 !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        .shaded-official {
+            background-color: #4b5563 !important;
+            color: #ffffff !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        .shaded-invalid {
+            background-color: #e5e7eb !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 5mm;
+            }
+            body {
+                background: #ffffff !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .behavior-sheet {
+                width: 100% !important;
+                min-height: auto !important;
+                margin: 0 !important;
+                padding: 4mm 5mm !important;
+                box-shadow: none !important;
+                border: none !important;
+                page-break-after: always;
+            }
+            .behavior-sheet:last-child {
+                page-break-after: auto;
+            }
+            .day-cell {
+                height: 24px !important;
+            }
+            * {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+        }
+    </style>
+</head>
+<body class="text-gray-800 antialiased pb-12">
+
+    <!-- حاوية الرسائل التنبيهية -->
+    <div id="toast-container" class="fixed top-5 left-5 z-50 flex flex-col gap-2 no-print"></div>
+
+    <!-- الشريط العلوي ولوحة التحكم (لا تظهر عند الطباعة) -->
+    <div class="bg-gradient-to-l from-slate-900 via-blue-900 to-indigo-900 text-white shadow-lg no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h1 class="text-xl sm:text-2xl font-extrabold flex items-center gap-2">
+                    <span>📋</span>
+                    <span>منظومة تصميم وطباعة «استمارة رقم 5 سلوك»</span>
+                </h1>
+                <p class="text-xs text-blue-200 font-semibold mt-0.5">
+                    مربوطة تلقائياً بقاعدة بيانات الطلاب — تظليل تلقائي للخميس والجمعة والإجازات الرسمية طوال العام الدراسي
+                </p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="loadStudentsFromDB(true)" class="bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold py-2 px-3.5 rounded-xl text-xs transition">
+                    🔄 تحديث من قاعدة الطلاب
+                </button>
+                <button type="button" onclick="printSingleStudent()" class="bg-amber-500 hover:bg-amber-600 text-white font-extrabold py-2 px-4 rounded-xl text-xs shadow transition">
+                    🖨️ طباعة الطالب المحدد
+                </button>
+                <button type="button" onclick="printAllFilteredStudents()" class="bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold py-2 px-4 rounded-xl text-xs shadow transition">
+                    📚 طباعة جميع طلاب الصف (ورقة لكل طالب)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- إعدادات العام الدراسي والإجازات الرسمية -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 pt-5 space-y-5 no-print">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            
+            <!-- العمود 1: التواريخ والترويسة -->
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 space-y-3.5">
+                <h2 class="text-sm font-extrabold text-gray-900 border-b pb-2 flex items-center gap-2">
+                    <span>📅</span><span>بداية ونهاية السنة الدراسية</span>
+                </h2>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">أول يوم في السنة:</label>
+                        <input type="date" id="start-date" value="2026-09-20" onchange="saveAndRender()" class="w-full bg-gray-50 border border-gray-300 rounded-xl p-2 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">آخر يوم في السنة:</label>
+                        <input type="date" id="end-date" value="2027-06-30" onchange="saveAndRender()" class="w-full bg-gray-50 border border-gray-300 rounded-xl p-2 text-xs font-bold">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 gap-2.5 pt-1">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">المديرية:</label>
+                        <input type="text" id="hdr-directorate" value="مديرية التربية والتعليم بالدقهلية" oninput="saveAndRender()" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-1.5 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">الإدارة التعليمية:</label>
+                        <input type="text" id="hdr-admin" value="إدارة غرب المنصورة التعليمية" oninput="saveAndRender()" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-1.5 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">اسم المدرسة:</label>
+                        <input type="text" id="hdr-school" value="مدرسة أم المؤمنين الثانوية بنات" oninput="saveAndRender()" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-1.5 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 mb-1">العام الدراسي:</label>
+                        <input type="text" id="hdr-year" value="2026/2027م" oninput="saveAndRender()" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-1.5 text-xs font-bold text-center">
+                    </div>
+                </div>
+            </div>
+
+            <!-- العمود 2: الإجازات الرسمية -->
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 space-y-3.5">
+                <div class="flex items-center justify-between border-b pb-2">
+                    <h2 class="text-sm font-extrabold text-gray-900 flex items-center gap-2">
+                        <span>🎉</span><span>الإجازات الرسمية (تُظلل تلقائياً)</span>
+                    </h2>
+                    <button type="button" onclick="loadDefaultEgyptHolidays()" class="text-[11px] font-bold text-blue-600 hover:underline">
+                        إدراج إجازات 2026/2027
+                    </button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                    <div>
+                        <label class="block text-[11px] font-bold text-gray-600 mb-1">التاريخ:</label>
+                        <input type="date" id="new-holiday-date" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-1.5 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-gray-600 mb-1">اسم الإجازة:</label>
+                        <input type="text" id="new-holiday-name" placeholder="مثال: 6 أكتوبر" class="w-full bg-gray-50 border border-gray-300 rounded-lg p-1.5 text-xs font-bold">
+                    </div>
+                    <button type="button" onclick="addOfficialHoliday()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-1.5 px-3 rounded-lg text-xs transition">
+                        ➕ إضافة إجازة
+                    </button>
+                </div>
+                <div id="holidays-list" class="max-h-44 overflow-y-auto border border-gray-200 rounded-xl divide-y divide-gray-100 bg-gray-50/50 text-xs">
+                    <!-- قائمة الإجازات -->
+                </div>
+                <div class="flex flex-wrap items-center gap-3 text-[11px] font-bold text-gray-600 pt-1">
+                    <span class="flex items-center gap-1"><span class="inline-block w-3.5 h-3.5 bg-gray-500 border border-black"></span> خميس وجمعة / إجازة رسمية</span>
+                    <span class="flex items-center gap-1"><span class="inline-block w-3.5 h-3.5 bg-gray-200 border border-black"></span> يوم غير موجود بالشهر</span>
+                </div>
+            </div>
+
+            <!-- العمود 3: اختيار الصف والطالب من قاعدة البيانات -->
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 space-y-3.5">
+                <h2 class="text-sm font-extrabold text-gray-900 border-b pb-2 flex items-center gap-2">
+                    <span>👨‍🎓</span><span>اختيار الطلاب من قاعدة البيانات</span>
+                </h2>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">اختر الصف الدراسي:</label>
+                    <select id="select-grade" onchange="onGradeChange()" class="w-full bg-gray-50 border border-gray-300 rounded-xl p-2 text-xs font-bold">
+                        <option value="grade1">الصف الأول الثانوي</option>
+                        <option value="grade2">الصف الثاني الثانوي</option>
+                        <option value="grade3">الصف الثالث الثانوي</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-700 mb-1">معاينة طالب محدد:</label>
+                    <select id="select-student" onchange="renderSheetsPreview()" class="w-full bg-gray-50 border border-gray-300 rounded-xl p-2 text-xs font-bold">
+                        <!-- يُملأ تلقائياً -->
+                    </select>
+                </div>
+                <div class="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs font-bold text-blue-900 space-y-1">
+                    <div>عدد طلاب الصف المسجلين: <span id="db-grade-count" class="text-blue-700 text-sm">0</span> طالب</div>
+                    <div class="text-[11px] font-semibold text-blue-800">
+                        يمكنك معاينة طالب واحد هنا، أو الضغط على <strong>«طباعة جميع طلاب الصف»</strong> لإخراج ورقة مستقلة لكل طالب تلقائياً.
+                    </div>
+                </div>
+                <button type="button" onclick="renderEmptyTemplate()" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-2 px-3 rounded-xl text-xs transition">
+                    📄 معاينة استمارة فارغة (بدون بيانات طالب)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- حاوية الاستمارات الجاهزة للمعاينة والطباعة -->
+    <div id="sheets-container" class="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
+        <!-- يتم توليد الاستمارة الرسمية هنا -->
+    </div>
+
+    <script>
+        const STUDENTS_DB_KEY = 'school_class_distributor_v2';
+        const G1_REGISTER_KEY = 'grade1_official_register_v1';
+        const BEHAVIOR_SETTINGS_KEY = 'behavior_5_settings_v1';
+
+        const ARABIC_MONTHS = [
+            'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+            'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
+        ];
+
+        const GRADE_LABELS = {
+            grade1: 'الصف الأول الثانوي',
+            grade2: 'الصف الثاني الثانوي',
+            grade3: 'الصف الثالث الثانوي'
+        };
+
+        let allStudents = { grade1: [], grade2: [], grade3: [] };
+        let g1RegisterMap = {}; // لربط العنوان ورقم الهاتف من دفتر قيد الصف الأول
+        let officialHolidays = [
+            { date: '2026-10-06', name: 'عيد القوات المسلحة (6 أكتوبر)' },
+            { date: '2027-01-07', name: 'عيد الميلاد المجيد' },
+            { date: '2027-01-25', name: 'ثورة 25 يناير / عيد الشرطة' },
+            { date: '2027-04-25', name: 'عيد تحرير سيناء' },
+            { date: '2027-05-01', name: 'عيد العمال' }
+        ];
+        let printMode = 'single'; // 'single' | 'all' | 'empty'
+
+        window.onload = function () {
+            loadSettings();
+            loadStudentsFromDB(false);
+            renderHolidaysList();
+            onGradeChange();
+        };
+
+        function loadSettings() {
+            try {
+                const raw = localStorage.getItem(BEHAVIOR_SETTINGS_KEY);
+                if (!raw) return;
+                const s = JSON.parse(raw);
+                if (s.startDate) document.getElementById('start-date').value = s.startDate;
+                if (s.endDate) document.getElementById('end-date').value = s.endDate;
+                if (s.directorate) document.getElementById('hdr-directorate').value = s.directorate;
+                if (s.admin) document.getElementById('hdr-admin').value = s.admin;
+                if (s.school) document.getElementById('hdr-school').value = s.school;
+                if (s.year) document.getElementById('hdr-year').value = s.year;
+                if (Array.isArray(s.officialHolidays)) officialHolidays = s.officialHolidays;
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        function saveSettings() {
+            try {
+                localStorage.setItem(BEHAVIOR_SETTINGS_KEY, JSON.stringify({
+                    startDate: document.getElementById('start-date').value,
+                    endDate: document.getElementById('end-date').value,
+                    directorate: document.getElementById('hdr-directorate').value,
+                    admin: document.getElementById('hdr-admin').value,
+                    school: document.getElementById('hdr-school').value,
+                    year: document.getElementById('hdr-year').value,
+                    officialHolidays
+                }));
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        function saveAndRender() {
+            saveSettings();
+            renderSheetsPreview();
+        }
+
+        function loadStudentsFromDB(notify = false) {
+            try {
+                const raw = localStorage.getItem(STUDENTS_DB_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed.students) {
+                        allStudents = {
+                            grade1: parsed.students.grade1 || [],
+                            grade2: parsed.students.grade2 || [],
+                            grade3: parsed.students.grade3 || []
+                        };
+                    }
+                    if (parsed.settings) {
+                        if (parsed.settings.headerAdmin && !localStorage.getItem(BEHAVIOR_SETTINGS_KEY)) {
+                            document.getElementById('hdr-admin').value = parsed.settings.headerAdmin;
+                        }
+                        if (parsed.settings.headerSchool && !localStorage.getItem(BEHAVIOR_SETTINGS_KEY)) {
+                            document.getElementById('hdr-school').value = parsed.settings.headerSchool;
+                        }
+                    }
+                }
+                const regRaw = localStorage.getItem(G1_REGISTER_KEY);
+                if (regRaw) {
+                    const regRows = JSON.parse(regRaw);
+                    g1RegisterMap = {};
+                    if (Array.isArray(regRows)) {
+                        regRows.forEach(r => {
+                            if (r.nationalId) g1RegisterMap[r.nationalId] = r;
+                            if (r.name) g1RegisterMap[r.name.trim()] = r;
+                        });
+                    }
+                }
+                if (notify) {
+                    onGradeChange();
+                    showToast('تم تحديث بيانات الطلاب بنجاح من قاعدة البيانات', 'success');
+                }
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        function onGradeChange() {
+            const grade = document.getElementById('select-grade').value;
+            const list = allStudents[grade] || [];
+            document.getElementById('db-grade-count').textContent = list.length;
+
+            const sel = document.getElementById('select-student');
+            if (list.length === 0) {
+                sel.innerHTML = '<option value="">لا يوجد طلاب مسجلون في هذا الصف (معاينة فارغة)</option>';
+                printMode = 'empty';
+            } else {
+                sel.innerHTML = list.map((st, idx) =>
+                    `<option value="${idx}">${idx + 1} - ${escapeHtml(st.name)} (${escapeHtml(st.code || '-')})</option>`
+                ).join('');
+                printMode = 'single';
+            }
+            renderSheetsPreview();
+        }
+
+        function loadDefaultEgyptHolidays() {
+            officialHolidays = [
+                { date: '2026-10-06', name: 'عيد القوات المسلحة (6 أكتوبر)' },
+                { date: '2027-01-07', name: 'عيد الميلاد المجيد' },
+                { date: '2027-01-25', name: 'ثورة 25 يناير / عيد الشرطة' },
+                { date: '2027-03-09', name: 'عيد الفطر (تقديري)' },
+                { date: '2027-03-10', name: 'عيد الفطر (تقديري)' },
+                { date: '2027-04-25', name: 'عيد تحرير سيناء' },
+                { date: '2027-05-01', name: 'عيد العمال' },
+                { date: '2027-05-03', name: 'شم النسيم' }
+            ];
+            saveSettings();
+            renderHolidaysList();
+            renderSheetsPreview();
+            showToast('تم إدراج الإجازات الرسمية المقترحة للعام الدراسي', 'info');
+        }
+
+        function addOfficialHoliday() {
+            const dateVal = document.getElementById('new-holiday-date').value;
+            const nameVal = document.getElementById('new-holiday-name').value.trim() || 'إجازة رسمية';
+            if (!dateVal) {
+                showToast('اختر تاريخ الإجازة أولاً', 'error');
+                return;
+            }
+            if (officialHolidays.some(h => h.date === dateVal)) {
+                showToast('هذا التاريخ مضاف بالفعل', 'info');
+                return;
+            }
+            officialHolidays.push({ date: dateVal, name: nameVal });
+            officialHolidays.sort((a, b) => a.date.localeCompare(b.date));
+            document.getElementById('new-holiday-date').value = '';
+            document.getElementById('new-holiday-name').value = '';
+            saveSettings();
+            renderHolidaysList();
+            renderSheetsPreview();
+        }
+
+        function removeHoliday(dateStr) {
+            officialHolidays = officialHolidays.filter(h => h.date !== dateStr);
+            saveSettings();
+            renderHolidaysList();
+            renderSheetsPreview();
+        }
+
+        function renderHolidaysList() {
+            const container = document.getElementById('holidays-list');
+            if (officialHolidays.length === 0) {
+                container.innerHTML = '<div class="p-3 text-center text-gray-400 font-semibold">لا توجد إجازات رسمية مضافة</div>';
+                return;
+            }
+            container.innerHTML = officialHolidays.map(h => `
+                <div class="flex items-center justify-between px-3 py-1.5">
+                    <div class="font-bold text-gray-800">
+                        <span class="font-mono text-indigo-700">${h.date}</span>
+                        <span class="mx-1.5 text-gray-400">|</span>
+                        <span>${escapeHtml(h.name)}</span>
+                    </div>
+                    <button type="button" onclick="removeHoliday('${h.date}')" class="text-red-500 hover:underline font-bold">حذف</button>
+                </div>
+            `).join('');
+        }
+
+        function getMonthsInRange(startStr, endStr) {
+            const start = new Date(startStr + 'T00:00:00');
+            const end = new Date(endStr + 'T00:00:00');
+            if (isNaN(start) || isNaN(end) || start > end) {
+                return [{ year: 2026, month: 8, name: 'سبتمبر' }];
+            }
+            const months = [];
+            let cur = new Date(start.getFullYear(), start.getMonth(), 1);
+            const last = new Date(end.getFullYear(), end.getMonth(), 1);
+            while (cur <= last) {
+                months.push({
+                    year: cur.getFullYear(),
+                    month: cur.getMonth(),
+                    name: ARABIC_MONTHS[cur.getMonth()]
+                });
+                cur.setMonth(cur.getMonth() + 1);
+            }
+            return months;
+        }
+
+        function buildSheetHtml(student, gradeKey) {
+            const startStr = document.getElementById('start-date').value || '2026-09-20';
+            const endStr = document.getElementById('end-date').value || '2027-06-30';
+            const directorate = document.getElementById('hdr-directorate').value;
+            const admin = document.getElementById('hdr-admin').value;
+            const school = document.getElementById('hdr-school').value;
+            const yearLabel = document.getElementById('hdr-year').value;
+
+            const holidaySet = new Set(officialHolidays.map(h => h.date));
+            const months = getMonthsInRange(startStr, endStr);
+
+            let extra = {};
+            if (student) {
+                extra = g1RegisterMap[student.nationalId] || g1RegisterMap[(student.name || '').trim()] || {};
+            }
+
+            const studentName = student ? escapeHtml(student.name) : '';
+            const studentCode = student ? escapeHtml(student.code || '') : '';
+            const studentStatus = student
+                ? `${escapeHtml(GRADE_LABELS[gradeKey])} (${escapeHtml(student.enrollmentStatus || 'مستجد')})`
+                : '';
+            const studentAddress = student ? escapeHtml(student.address || extra.guardianAddress || '') : '';
+            const studentPhone = student ? escapeHtml(student.phone || extra.guardianPhone || '') : '';
+
+            // صفوف الأيام (1 إلى 31) من اليمين إلى اليسار كما في الصورة المرفقة
+            let dayHeaders = '';
+            for (let d = 1; d <= 31; d++) {
+                dayHeaders += `<th class="w-[2.65%]">${d}</th>`;
+            }
+
+            let monthRows = months.map(m => {
+                const daysInMonth = new Date(m.year, m.month + 1, 0).getDate();
+                let cells = '';
+                for (let d = 1; d <= 31; d++) {
+                    if (d > daysInMonth) {
+                        cells += `<td class="day-cell shaded-invalid"></td>`;
+                        continue;
+                    }
+                    const dt = new Date(m.year, m.month, d);
+                    const dow = dt.getDay(); // 4 = الخميس, 5 = الجمعة
+                    const iso = `${m.year}-${String(m.month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                    const isOutOfRange = iso < startStr || iso > endStr;
+                    const isOfficial = holidaySet.has(iso);
+                    const isWeekend = dow === 4 || dow === 5;
+
+                    if (isOutOfRange) {
+                        cells += `<td class="day-cell shaded-invalid"></td>`;
+                    } else if (isOfficial || isWeekend) {
+                        cells += `<td class="day-cell shaded-holiday" title="${isOfficial ? 'إجازة رسمية' : (dow === 4 ? 'الخميس' : 'الجمعة')}"></td>`;
+                    } else {
+                        cells += `<td class="day-cell"></td>`;
+                    }
+                }
+                return `
+                    <tr>
+                        <th class="w-[10%] bg-gray-50 font-extrabold">${m.name}</th>
+                        ${cells}
+                    </tr>
+                `;
+            }).join('');
+
+            // صف الجملة
+            let totalCells = '';
+            for (let d = 1; d <= 31; d++) {
+                totalCells += `<td class="day-cell"></td>`;
+            }
+            monthRows += `
+                <tr>
+                    <th class="bg-gray-100 font-extrabold">الجملة</th>
+                    ${totalCells}
+                </tr>
+            `;
+
+            return `
+                <div class="behavior-sheet">
+                    <!-- الترويسة الرسمية -->
+                    <div class="grid grid-cols-3 items-start mb-2 text-xs font-extrabold">
+                        <div class="text-right space-y-0.5 leading-tight">
+                            <p>${escapeHtml(directorate)}</p>
+                            <p>${escapeHtml(admin)}</p>
+                            <p>${escapeHtml(school)}</p>
+                            <p>العام الدراسي ${escapeHtml(yearLabel)}</p>
+                        </div>
+                        <div class="text-center pt-1">
+                            <h2 class="text-base font-extrabold underline decoration-2 underline-offset-4">استمارة رقم 5 سلوك</h2>
+                            <p class="mt-1">الرقم : <span class="font-mono">${studentCode || '...............'}</span></p>
+                        </div>
+                        <div></div>
+                    </div>
+
+                    <!-- جدول بيانات الطالب -->
+                    <table class="sheet-table mb-2 text-xs">
+                        <tr>
+                            <td class="w-[55%] text-right px-2 py-1.5 font-extrabold">الاسم : <span class="font-bold mr-1">${studentName}</span></td>
+                            <td class="w-[45%] text-right px-2 py-1.5 font-extrabold">حالتها بفرقتها : <span class="font-bold mr-1">${studentStatus}</span></td>
+                        </tr>
+                        <tr>
+                            <td class="text-right px-2 py-1.5 font-extrabold">العنوان : <span class="font-bold mr-1">${studentAddress}</span></td>
+                            <td class="text-right px-2 py-1.5 font-extrabold">رقم الهاتف : <span class="font-mono font-bold mr-1">${studentPhone}</span></td>
+                        </tr>
+                    </table>
+
+                    <!-- جدول الشهور والأيام (1 إلى 31) -->
+                    <table class="sheet-table mb-3">
+                        <thead>
+                            <tr class="bg-gray-100">
+                                <th class="w-[10%] py-1.5">الشهور</th>
+                                ${dayHeaders}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${monthRows}
+                        </tbody>
+                    </table>
+
+                    <!-- جداول الإنذارات والإجازات المرضية كما في الصورة الرسمية -->
+                    <div class="grid grid-cols-3 gap-2 mt-2">
+                        <!-- الإجازات المرضية -->
+                        <table class="sheet-table text-[11px]">
+                            <thead>
+                                <tr class="bg-gray-100"><th colspan="2">الإجازات المرضية</th></tr>
+                                <tr><th colspan="2">التاريخ</th></tr>
+                                <tr>
+                                    <th class="w-1/2">من</th>
+                                    <th class="w-1/2">إلى</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr><td class="h-7"></td><td></td></tr>
+                                <tr><td class="h-7"></td><td></td></tr>
+                                <tr><td class="h-7"></td><td></td></tr>
+                                <tr><td class="h-7"></td><td></td></tr>
+                            </tbody>
+                        </table>
+
+                        <!-- الإنذارات 1 إلى 5 -->
+                        <table class="sheet-table text-[11px]">
+                            <thead>
+                                <tr class="bg-gray-100"><th colspan="2">الإنذارات</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr><td class="w-[46%] font-extrabold h-7">الإنذار الأول في</td><td></td></tr>
+                                <tr><td class="font-extrabold h-7">الإنذار الثاني في</td><td></td></tr>
+                                <tr><td class="font-extrabold h-7">الإنذار الثالث في</td><td></td></tr>
+                                <tr><td class="font-extrabold h-7">الإنذار الرابع في</td><td></td></tr>
+                                <tr><td class="font-extrabold h-7">الإنذار الخامس في</td><td></td></tr>
+                            </tbody>
+                        </table>
+
+                        <!-- الإنذارات 6 إلى 10 -->
+                        <table class="sheet-table text-[11px]">
+                            <thead>
+                                <tr class="bg-gray-100"><th colspan="2">الإنذارات</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr><td class="w-[46%] font-extrabold h-7">الإنذار السادس في</td><td></td></tr>
+                                <tr><td class="font-extrabold h-7">الإنذار السابع في</td><td></td></tr>
+                                <tr><td class="font-extrabold h-7">الإنذار الثامن في</td><td></td></tr>
+                                <tr><td class="font-extrabold h-7">الإنذار التاسع في</td><td></td></tr>
+                                <tr><td class="font-extrabold h-7">الإنذار العاشر في</td><td></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderSheetsPreview() {
+            const container = document.getElementById('sheets-container');
+            const grade = document.getElementById('select-grade').value;
+            const list = allStudents[grade] || [];
+
+            if (printMode === 'empty' || list.length === 0) {
+                container.innerHTML = buildSheetHtml(null, grade);
+                return;
+            }
+            if (printMode === 'all') {
+                container.innerHTML = list.map(st => buildSheetHtml(st, grade)).join('');
+                return;
+            }
+            const idx = parseInt(document.getElementById('select-student').value, 10) || 0;
+            const student = list[idx] || list[0];
+            container.innerHTML = buildSheetHtml(student, grade);
+        }
+
+        function renderEmptyTemplate() {
+            printMode = 'empty';
+            renderSheetsPreview();
+        }
+
+        function printSingleStudent() {
+            const grade = document.getElementById('select-grade').value;
+            const list = allStudents[grade] || [];
+            printMode = list.length > 0 ? 'single' : 'empty';
+            renderSheetsPreview();
+            setTimeout(() => window.print(), 150);
+        }
+
+        function printAllFilteredStudents() {
+            const grade = document.getElementById('select-grade').value;
+            const list = allStudents[grade] || [];
+            if (list.length === 0) {
+                showToast('لا يوجد طلاب مسجلون في هذا الصف للطباعة', 'error');
+                return;
+            }
+            printMode = 'all';
+            renderSheetsPreview();
+            showToast(`جارٍ تجهيز ${list.length} استمارة للطباعة...`, 'info');
+            setTimeout(() => window.print(), 250);
+        }
+
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white',
+                info: 'bg-slate-800 text-white'
+            };
+            el.className = `${colors[type] || colors.info} px-4 py-2.5 rounded-xl shadow-lg font-bold text-xs flex items-center gap-2`;
+            el.innerHTML = `<span>${type === 'success' ? '✅' : type === 'error' ? '❌' : 'ℹ️'}</span><span>${msg}</span>`;
+            container.appendChild(el);
+            setTimeout(() => el.remove(), 3500);
+        }
+
+        function escapeHtml(str) {
+            if (str === undefined || str === null) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+    </script>
+</body>
+</html>

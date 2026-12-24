@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>فورم إدخال وإدارة بيانات المعلمين</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- خط Cairo العربي -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <!-- مكتبة SheetJS للتعامل مع ملفات Excel -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        body {
+            font-family: 'Cairo', sans-serif;
+            background: linear-gradient(135deg, #f0f4f8 0%, #e2e8f0 100%);
+            min-height: 100vh;
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.96);
+            backdrop-filter: blur(10px);
+        }
+        @media print {
+            @page {
+                size: A4 landscape;
+                margin: 6mm;
+            }
+            .no-print { display: none !important; }
+            body { background: #fff !important; font-size: 9px !important; }
+            table { min-width: 100% !important; font-size: 8.5px !important; }
+            th, td { padding: 3px 4px !important; }
+        }
+    </style>
+</head>
+<body class="text-gray-800 antialiased pb-14">
+
+    <!-- حاوية الرسائل التنبيهية (Toast) -->
+    <div id="toast-container" class="fixed top-5 left-5 z-50 flex flex-col gap-2 no-print"></div>
+
+    <!-- نافذة تأكيد الحذف المخصصة -->
+    <div id="confirm-modal" class="fixed inset-0 bg-black/50 z-50 hidden flex items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-center space-y-4">
+            <div class="w-14 h-14 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto text-2xl">⚠️</div>
+            <h3 id="confirm-title" class="text-lg font-extrabold text-gray-900">تأكيد الحذف</h3>
+            <p id="confirm-message" class="text-sm text-gray-600">هل أنت متأكد من إتمام هذه العملية؟</p>
+            <div class="flex gap-3 justify-center pt-2">
+                <button type="button" id="confirm-yes" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-6 rounded-xl text-sm transition">نعم، احذف</button>
+                <button type="button" id="confirm-no" class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-6 rounded-xl text-sm transition">إلغاء</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- الشريط العلوي (Header) -->
+    <header class="bg-gradient-to-l from-indigo-900 via-blue-900 to-slate-900 text-white shadow-lg no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3.5">
+                <div class="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center text-2xl shadow-inner">
+                    👨‍🏫
+                </div>
+                <div>
+                    <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">بوابة شؤون المعلمين والعاملين</h1>
+                    <p class="text-xs sm:text-sm text-blue-200 font-semibold mt-0.5">
+                        فورم إدخال بيانات المعلمين الشامل (متزامن تلقائياً مع قاعدة بيانات المدرسة وتوزيع اللجان)
+                    </p>
+                </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="downloadSampleExcel()" class="bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold py-2 px-3.5 rounded-xl text-xs transition flex items-center gap-1.5">
+                    <span>📄</span><span>تحميل نموذج Excel</span>
+                </button>
+                <button type="button" onclick="exportToExcel()" class="bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold py-2 px-4 rounded-xl text-xs shadow transition flex items-center gap-1.5">
+                    <span>📊</span><span>تصدير Excel</span>
+                </button>
+                <button type="button" onclick="window.print()" class="bg-white text-indigo-950 hover:bg-blue-50 font-extrabold py-2 px-4 rounded-xl text-xs shadow transition flex items-center gap-1.5">
+                    <span>🖨️</span><span>طباعة الكشف</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+
+        <!-- بطاقات الإحصائيات السريعة -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-4 no-print">
+            <div class="glass-card rounded-2xl p-4 shadow-sm border border-white flex items-center gap-3.5">
+                <div class="w-11 h-11 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center text-xl">👥</div>
+                <div>
+                    <div id="stat-total" class="text-2xl font-extrabold text-gray-900">0</div>
+                    <div class="text-xs font-bold text-gray-500">إجمالي المعلمين</div>
+                </div>
+            </div>
+            <div class="glass-card rounded-2xl p-4 shadow-sm border border-white flex items-center gap-3.5">
+                <div class="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl">📚</div>
+                <div>
+                    <div id="stat-subjects" class="text-2xl font-extrabold text-emerald-700">0</div>
+                    <div class="text-xs font-bold text-gray-500">عدد التخصصات</div>
+                </div>
+            </div>
+            <div class="glass-card rounded-2xl p-4 shadow-sm border border-white flex items-center gap-3.5">
+                <div class="w-11 h-11 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center text-xl">✅</div>
+                <div>
+                    <div id="stat-active" class="text-2xl font-extrabold text-indigo-700">0</div>
+                    <div class="text-xs font-bold text-gray-500">على رأس العمل</div>
+                </div>
+            </div>
+            <div class="glass-card rounded-2xl p-4 shadow-sm border border-white flex items-center gap-3.5">
+                <div class="w-11 h-11 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-xl">🔁</div>
+                <div>
+                    <div id="stat-seconded" class="text-2xl font-extrabold text-amber-600">0</div>
+                    <div class="text-xs font-bold text-gray-500">منتدب / إجازة</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- فورم إدخال وتعديل بيانات المعلم -->
+        <section class="glass-card rounded-2xl shadow-md border border-gray-200/80 overflow-hidden no-print">
+            <div class="bg-gradient-to-l from-indigo-50 to-blue-50 px-6 py-4 border-b border-gray-200 flex flex-wrap items-center justify-between gap-3">
+                <h2 id="form-title" class="text-lg font-extrabold text-indigo-950 flex items-center gap-2">
+                    <span>📝</span><span>تسجيل معلم جديد</span>
+                </h2>
+                <div class="flex flex-wrap items-center gap-2">
+                    <label class="cursor-pointer bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-3.5 rounded-xl text-xs shadow transition flex items-center gap-1.5">
+                        <span>📥</span>
+                        <span>استيراد شيت Excel</span>
+                        <input type="file" id="excel-import-input" accept=".xlsx,.xls,.csv" onchange="importExcelFile(event)" class="hidden">
+                    </label>
+                    <button type="button" onclick="resetForm()" class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-3.5 rounded-xl text-xs transition">
+                        🔄 تفريغ الحقول
+                    </button>
+                </div>
+            </div>
+
+            <form id="teacher-form" onsubmit="handleFormSubmit(event)" class="p-6 space-y-6">
+                <input type="hidden" id="edit-teacher-id">
+
+                <!-- المجموعة 1: البيانات الأساسية والشخصية -->
+                <div class="space-y-3">
+                    <h3 class="text-xs font-extrabold text-blue-700 uppercase tracking-wider flex items-center gap-1.5 border-b border-blue-100 pb-1.5">
+                        <span>1️⃣</span><span>البيانات الشخصية والتعريفية</span>
+                    </h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div class="sm:col-span-2">
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">الاسم رباعي <span class="text-red-500">*</span></label>
+                            <input type="text" id="t-name" required placeholder="مثال: أحمد محمد محمود علي" class="w-full bg-gray-50 border border-gray-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 rounded-xl p-2.5 text-sm font-semibold outline-none transition">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">الكود</label>
+                            <input type="text" id="t-code" placeholder="مثال: 102458" class="w-full bg-gray-50 border border-gray-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 rounded-xl p-2.5 text-sm font-mono outline-none transition">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">الرقم القومي</label>
+                            <input type="text" id="t-national-id" maxlength="14" placeholder="14 رقم" class="w-full bg-gray-50 border border-gray-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 rounded-xl p-2.5 text-sm font-mono outline-none transition">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">رقم الهاتف</label>
+                            <input type="tel" id="t-phone" placeholder="01xxxxxxxxx" class="w-full bg-gray-50 border border-gray-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 rounded-xl p-2.5 text-sm font-mono outline-none transition">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">النوع</label>
+                            <select id="t-gender" class="w-full bg-gray-50 border border-gray-300 focus:border-blue-500 rounded-xl p-2.5 text-sm font-semibold outline-none">
+                                <option value="ذكر">ذكر</option>
+                                <option value="أنثى">أنثى</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">الديانة</label>
+                            <select id="t-religion" class="w-full bg-gray-50 border border-gray-300 focus:border-blue-500 rounded-xl p-2.5 text-sm font-semibold outline-none">
+                                <option value="مسلم">مسلم</option>
+                                <option value="مسيحي">مسيحي</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">تاريخ الميلاد</label>
+                            <input type="date" id="t-birthdate" class="w-full bg-gray-50 border border-gray-300 focus:border-blue-500 rounded-xl p-2.5 text-sm font-semibold outline-none">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- المجموعة 2: البيانات الوظيفية والتخصص -->
+                <div class="space-y-3">
+                    <h3 class="text-xs font-extrabold text-emerald-700 uppercase tracking-wider flex items-center gap-1.5 border-b border-emerald-100 pb-1.5">
+                        <span>2️⃣</span><span>البيانات الوظيفية والتخصص</span>
+                    </h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">التخصص <span class="text-red-500">*</span></label>
+                            <input type="text" id="t-subject" required list="subjects-datalist" placeholder="مثال: لغة عربية / رياضيات" class="w-full bg-gray-50 border border-gray-300 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 rounded-xl p-2.5 text-sm font-semibold outline-none transition">
+                            <datalist id="subjects-datalist">
+                                <option value="لغة عربية">
+                                <option value="لغة إنجليزية">
+                                <option value="لغة فرنسية">
+                                <option value="لغة ألمانية">
+                                <option value="رياضيات">
+                                <option value="فيزياء">
+                                <option value="كيمياء">
+                                <option value="أحياء">
+                                <option value="تاريخ">
+                                <option value="جغرافيا">
+                                <option value="فلسفة وعلم نفس">
+                                <option value="حاسب آلي">
+                                <option value="تربية دينية">
+                                <option value="تربية رياضية">
+                            </datalist>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">المسمى الوظيفي</label>
+                            <select id="t-job-title" class="w-full bg-gray-50 border border-gray-300 focus:border-emerald-500 rounded-xl p-2.5 text-sm font-semibold outline-none">
+                                <option value="معلم">معلم</option>
+                                <option value="معلم أول">معلم أول</option>
+                                <option value="معلم أول أ">معلم أول أ</option>
+                                <option value="معلم خبير">معلم خبير</option>
+                                <option value="كبير معلمين">كبير معلمين</option>
+                                <option value="إداري">إداري</option>
+                                <option value="وكيل مدرسة">وكيل مدرسة</option>
+                                <option value="مدير مدرسة">مدير مدرسة</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">موقف العمل</label>
+                            <select id="t-status" class="w-full bg-gray-50 border border-gray-300 focus:border-emerald-500 rounded-xl p-2.5 text-sm font-semibold outline-none">
+                                <option value="على رأس العمل">على رأس العمل</option>
+                                <option value="منتدب جزئياً">منتدب جزئياً</option>
+                                <option value="منتدب كلياً">منتدب كلياً</option>
+                                <option value="إجازة">إجازة</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">المؤهل الدراسي</label>
+                            <input type="text" id="t-qualification" placeholder="مثال: بكالوريوس علوم وتربية" class="w-full bg-gray-50 border border-gray-300 focus:border-emerald-500 rounded-xl p-2.5 text-sm font-semibold outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">تاريخ التعيين</label>
+                            <input type="date" id="t-hire-date" class="w-full bg-gray-50 border border-gray-300 focus:border-emerald-500 rounded-xl p-2.5 text-sm font-semibold outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">تاريخ استلام العمل</label>
+                            <input type="date" id="t-work-start-date" class="w-full bg-gray-50 border border-gray-300 focus:border-emerald-500 rounded-xl p-2.5 text-sm font-semibold outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">المدرسة / الإدارة</label>
+                            <input type="text" id="t-school" placeholder="اسم المدرسة" class="w-full bg-gray-50 border border-gray-300 focus:border-emerald-500 rounded-xl p-2.5 text-sm font-semibold outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">العنوان</label>
+                            <input type="text" id="t-address" placeholder="المدينة / الشارع" class="w-full bg-gray-50 border border-gray-300 focus:border-emerald-500 rounded-xl p-2.5 text-sm font-semibold outline-none">
+                        </div>
+                        <div class="sm:col-span-2 lg:col-span-4">
+                            <label class="block text-xs font-bold text-gray-700 mb-1.5">ملاحظات إضافية (إن وجدت)</label>
+                            <input type="text" id="t-notes" placeholder="أي ملاحظات صحية أو إدارية..." class="w-full bg-gray-50 border border-gray-300 focus:border-emerald-500 rounded-xl p-2.5 text-sm font-semibold outline-none">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- أزرار الحفظ -->
+                <div class="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-gray-200">
+                    <button type="button" onclick="resetForm()" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-2.5 px-6 rounded-xl text-sm transition">
+                        إلغاء
+                    </button>
+                    <button type="submit" id="submit-btn" class="bg-gradient-to-l from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-extrabold py-2.5 px-8 rounded-xl text-sm shadow-md transition flex items-center gap-2">
+                        <span>💾</span>
+                        <span>حفظ بيانات المعلم</span>
+                    </button>
+                </div>
+            </form>
+        </section>
+
+        <!-- جدول عرض بيانات المعلمين -->
+        <section class="glass-card rounded-2xl shadow-md border border-gray-200/80 overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-gray-200 flex flex-wrap items-center justify-between gap-3 no-print">
+                <div class="flex flex-wrap items-center gap-3 flex-1 min-w-[260px]">
+                    <div class="relative flex-1 max-w-sm">
+                        <span class="absolute right-3 top-2.5 text-gray-400">🔍</span>
+                        <input type="text" id="search-input" oninput="renderTable()" placeholder="ابحث بالاسم، الكود، الرقم القومي أو التخصص..." class="w-full bg-gray-50 border border-gray-300 rounded-xl pr-9 pl-3 py-2 text-xs sm:text-sm font-semibold outline-none focus:border-blue-500">
+                    </div>
+                    <select id="filter-status" onchange="renderTable()" class="bg-gray-50 border border-gray-300 rounded-xl px-3 py-2 text-xs font-bold outline-none">
+                        <option value="">كل حالات العمل</option>
+                        <option value="على رأس العمل">على رأس العمل</option>
+                        <option value="منتدب جزئياً">منتدب جزئياً</option>
+                        <option value="منتدب كلياً">منتدب كلياً</option>
+                        <option value="إجازة">إجازة</option>
+                    </select>
+                </div>
+                <button type="button" onclick="confirmClearAll()" class="text-xs font-bold text-red-600 hover:bg-red-50 border border-red-200 px-3 py-2 rounded-xl transition">
+                    🗑️ مسح جميع المعلمين
+                </button>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full border-collapse text-xs sm:text-sm text-center min-w-[1650px]">
+                    <thead>
+                        <tr class="bg-gray-100 text-gray-800 font-extrabold border-b border-gray-300">
+                            <th class="py-3 px-2 w-10">م</th>
+                            <th class="py-3 px-3 text-right min-w-[180px]">الاسم</th>
+                            <th class="py-3 px-2">الكود</th>
+                            <th class="py-3 px-2">الرقم القومي</th>
+                            <th class="py-3 px-2">رقم الهاتف</th>
+                            <th class="py-3 px-2">النوع</th>
+                            <th class="py-3 px-2">الديانة</th>
+                            <th class="py-3 px-2">تاريخ الميلاد</th>
+                            <th class="py-3 px-2">التخصص</th>
+                            <th class="py-3 px-2">المسمى الوظيفي</th>
+                            <th class="py-3 px-2">موقف العمل</th>
+                            <th class="py-3 px-2">المؤهل الدراسي</th>
+                            <th class="py-3 px-2">تاريخ التعيين</th>
+                            <th class="py-3 px-2">تاريخ استلام العمل</th>
+                            <th class="py-3 px-2">المدرسة / الإدارة</th>
+                            <th class="py-3 px-2">العنوان</th>
+                            <th class="py-3 px-2 min-w-[140px]">ملاحظات</th>
+                            <th class="py-3 px-2 w-24 no-print">إجراءات</th>
+                        </tr>
+                    </thead>
+                    <tbody id="teachers-table-body" class="divide-y divide-gray-200 bg-white">
+                        <!-- يتم توليد الصفوف تلقائياً -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        const SHARED_DB_KEY = 'school_teachers_shared_db_v1';
+        let teachers = [];
+
+        window.onload = function () {
+            loadTeachers();
+            renderAll();
+        };
+
+        function loadTeachers() {
+            try {
+                const raw = localStorage.getItem(SHARED_DB_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed)) teachers = parsed;
+                }
+            } catch (e) {
+                console.error('Error loading teachers:', e);
+            }
+        }
+
+        function saveTeachers() {
+            try {
+                localStorage.setItem(SHARED_DB_KEY, JSON.stringify(teachers));
+            } catch (e) {
+                console.error('Error saving teachers:', e);
+            }
+        }
+
+        function handleFormSubmit(e) {
+            e.preventDefault();
+            const editId = document.getElementById('edit-teacher-id').value;
+            const name = document.getElementById('t-name').value.trim();
+            const subject = document.getElementById('t-subject').value.trim() || 'عام';
+
+            if (!name) {
+                showToast('يرجى إدخال اسم المعلم رباعياً', 'error');
+                return;
+            }
+
+            const record = {
+                id: editId || ('t_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5)),
+                name,
+                code: document.getElementById('t-code').value.trim(),
+                nationalId: document.getElementById('t-national-id').value.trim(),
+                phone: document.getElementById('t-phone').value.trim(),
+                gender: document.getElementById('t-gender').value,
+                religion: document.getElementById('t-religion').value,
+                birthdate: document.getElementById('t-birthdate').value,
+                subject,
+                jobTitle: document.getElementById('t-job-title').value,
+                status: document.getElementById('t-status').value,
+                qualification: document.getElementById('t-qualification').value.trim(),
+                hireDate: document.getElementById('t-hire-date').value,
+                workStartDate: document.getElementById('t-work-start-date').value,
+                school: document.getElementById('t-school').value.trim(),
+                address: document.getElementById('t-address').value.trim(),
+                notes: document.getElementById('t-notes').value.trim(),
+                availableDays: ['السبت', 'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس']
+            };
+
+            if (editId) {
+                const idx = teachers.findIndex(t => t.id === editId);
+                if (idx !== -1) {
+                    record.availableDays = teachers[idx].availableDays || record.availableDays;
+                    teachers[idx] = record;
+                    showToast(`تم تحديث بيانات المعلم "${name}" بنجاح`, 'success');
+                }
+            } else {
+                const duplicate = teachers.find(t => t.name === name || (record.code && t.code === record.code));
+                if (duplicate) {
+                    showToast('تنبيه: هذا المعلم أو الكود مسجل بالفعل!', 'error');
+                    return;
+                }
+                teachers.unshift(record);
+                showToast(`تمت إضافة المعلم "${name}" وحفظه في قاعدة البيانات المشتركة`, 'success');
+            }
+
+            saveTeachers();
+            resetForm();
+            renderAll();
+        }
+
+        function editTeacher(id) {
+            const t = teachers.find(x => x.id === id);
+            if (!t) return;
+
+            document.getElementById('edit-teacher-id').value = t.id;
+            document.getElementById('t-name').value = t.name || '';
+            document.getElementById('t-code').value = t.code || '';
+            document.getElementById('t-national-id').value = t.nationalId || '';
+            document.getElementById('t-phone').value = t.phone || '';
+            document.getElementById('t-gender').value = t.gender || 'ذكر';
+            document.getElementById('t-religion').value = t.religion || 'مسلم';
+            document.getElementById('t-birthdate').value = t.birthdate || '';
+            document.getElementById('t-subject').value = t.subject || '';
+            document.getElementById('t-job-title').value = t.jobTitle || 'معلم';
+            document.getElementById('t-status').value = t.status || 'على رأس العمل';
+            document.getElementById('t-qualification').value = t.qualification || '';
+            document.getElementById('t-hire-date').value = t.hireDate || '';
+            document.getElementById('t-work-start-date').value = t.workStartDate || '';
+            document.getElementById('t-school').value = t.school || '';
+            document.getElementById('t-address').value = t.address || '';
+            document.getElementById('t-notes').value = t.notes || '';
+
+            document.getElementById('form-title').innerHTML = '<span>✏️</span><span>تعديل بيانات المعلم</span>';
+            document.getElementById('submit-btn').innerHTML = '<span>✅</span><span>حفظ التعديلات</span>';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function resetForm() {
+            document.getElementById('teacher-form').reset();
+            document.getElementById('edit-teacher-id').value = '';
+            document.getElementById('form-title').innerHTML = '<span>📝</span><span>تسجيل معلم جديد</span>';
+            document.getElementById('submit-btn').innerHTML = '<span>💾</span><span>حفظ بيانات المعلم</span>';
+        }
+
+        function confirmDelete(id) {
+            const t = teachers.find(x => x.id === id);
+            if (!t) return;
+            openConfirmModal(
+                'حذف معلم',
+                `هل أنت متأكد من حذف بيانات المعلم "${t.name}"؟`,
+                () => {
+                    teachers = teachers.filter(x => x.id !== id);
+                    saveTeachers();
+                    renderAll();
+                    showToast('تم حذف المعلم بنجاح', 'info');
+                }
+            );
+        }
+
+        function confirmClearAll() {
+            if (teachers.length === 0) {
+                showToast('القائمة فارغة بالفعل', 'info');
+                return;
+            }
+            openConfirmModal(
+                'مسح جميع المعلمين',
+                `هل أنت متأكد من مسح جميع المعلمين (${teachers.length}) من قاعدة البيانات؟`,
+                () => {
+                    teachers = [];
+                    saveTeachers();
+                    renderAll();
+                    showToast('تم مسح جميع البيانات', 'info');
+                }
+            );
+        }
+
+        function renderAll() {
+            renderStats();
+            renderTable();
+        }
+
+        function renderStats() {
+            const uniqueSubjects = new Set(teachers.map(t => (t.subject || '').trim()).filter(Boolean));
+            const activeCount = teachers.filter(t => (t.status || 'على رأس العمل') === 'على رأس العمل').length;
+            const secondedCount = teachers.length - activeCount;
+
+            document.getElementById('stat-total').textContent = teachers.length;
+            document.getElementById('stat-subjects').textContent = uniqueSubjects.size;
+            document.getElementById('stat-active').textContent = activeCount;
+            document.getElementById('stat-seconded').textContent = secondedCount;
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('teachers-table-body');
+            const q = (document.getElementById('search-input').value || '').trim().toLowerCase();
+            const statusFilter = document.getElementById('filter-status').value;
+
+            const filtered = teachers.filter(t => {
+                const matchSearch = !q ||
+                    (t.name || '').toLowerCase().includes(q) ||
+                    (t.code || '').toLowerCase().includes(q) ||
+                    (t.nationalId || '').toLowerCase().includes(q) ||
+                    (t.subject || '').toLowerCase().includes(q);
+                const matchStatus = !statusFilter || (t.status || 'على رأس العمل') === statusFilter;
+                return matchSearch && matchStatus;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="18" class="py-10 text-center text-gray-400 font-bold">
+                            لا يوجد معلمون مسجلون حالياً. يمكنك إضافة معلم من الفورم بالأعلى أو استيراد شيت Excel.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map((t, i) => {
+                const isWorking = (t.status || 'على رأس العمل') === 'على رأس العمل';
+                const statusBadge = isWorking
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-amber-100 text-amber-800';
+                return `
+                    <tr class="hover:bg-blue-50/40 transition">
+                        <td class="py-2.5 px-2 font-bold text-gray-500">${i + 1}</td>
+                        <td class="py-2.5 px-3 text-right font-bold text-gray-900">${escapeHtml(t.name)}</td>
+                        <td class="py-2.5 px-2 font-mono text-gray-700">${escapeHtml(t.code || '-')}</td>
+                        <td class="py-2.5 px-2 font-mono text-gray-700">${escapeHtml(t.nationalId || '-')}</td>
+                        <td class="py-2.5 px-2 font-mono text-xs text-gray-600">${escapeHtml(t.phone || '-')}</td>
+                        <td class="py-2.5 px-2 text-xs font-semibold text-gray-700">${escapeHtml(t.gender || '-')}</td>
+                        <td class="py-2.5 px-2 text-xs font-semibold text-gray-700">${escapeHtml(t.religion || '-')}</td>
+                        <td class="py-2.5 px-2 font-mono text-xs text-gray-700">${escapeHtml(t.birthdate || '-')}</td>
+                        <td class="py-2.5 px-2"><span class="bg-blue-50 text-blue-700 px-2 py-0.5 rounded-lg text-xs font-bold">${escapeHtml(t.subject || 'عام')}</span></td>
+                        <td class="py-2.5 px-2 text-xs font-semibold text-gray-700">${escapeHtml(t.jobTitle || 'معلم')}</td>
+                        <td class="py-2.5 px-2"><span class="${statusBadge} px-2 py-0.5 rounded-full text-xs font-bold whitespace-nowrap">${escapeHtml(t.status || 'على رأس العمل')}</span></td>
+                        <td class="py-2.5 px-2 text-xs text-gray-700">${escapeHtml(t.qualification || '-')}</td>
+                        <td class="py-2.5 px-2 font-mono text-xs text-gray-700">${escapeHtml(t.hireDate || '-')}</td>
+                        <td class="py-2.5 px-2 font-mono text-xs text-gray-700">${escapeHtml(t.workStartDate || '-')}</td>
+                        <td class="py-2.5 px-2 text-xs text-gray-700">${escapeHtml(t.school || '-')}</td>
+                        <td class="py-2.5 px-2 text-xs text-gray-700">${escapeHtml(t.address || '-')}</td>
+                        <td class="py-2.5 px-2 text-xs text-gray-600">${escapeHtml(t.notes || '-')}</td>
+                        <td class="py-2.5 px-2 no-print">
+                            <div class="flex items-center justify-center gap-2 text-xs font-bold">
+                                <button type="button" onclick="editTeacher('${t.id}')" class="text-blue-600 hover:underline">تعديل</button>
+                                <button type="button" onclick="confirmDelete('${t.id}')" class="text-red-600 hover:underline">حذف</button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function importExcelFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const wb = XLSX.read(data, { type: 'array' });
+                    const ws = wb.Sheets[wb.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+
+                    let added = 0;
+                    rows.forEach((r, idx) => {
+                        const rawName = r['اسم المعلم'] || r['الاسم'] || r['الإسم'] || r['name'] || Object.values(r)[0];
+                        if (!rawName || !String(rawName).trim()) return;
+                        const name = String(rawName).trim();
+                        if (teachers.some(t => t.name === name)) return;
+
+                        teachers.push({
+                            id: 't_imp_' + Date.now() + '_' + idx,
+                            name,
+                            code: String(r['كود المعلم'] || r['الكود'] || r['code'] || '').trim(),
+                            nationalId: String(r['الرقم القومي'] || r['الرقم القومى'] || '').trim(),
+                            phone: String(r['الهاتف'] || r['رقم الهاتف'] || r['الموبايل'] || '').trim(),
+                            gender: String(r['النوع'] || 'ذكر').trim(),
+                            religion: String(r['الديانة'] || r['الديانه'] || 'مسلم').trim(),
+                            birthdate: String(r['تاريخ الميلاد'] || '').trim(),
+                            subject: String(r['المادة'] || r['التخصص'] || r['الماده'] || 'عام').trim(),
+                            jobTitle: String(r['الوظيفة'] || r['الوظيفه'] || r['المسمى الوظيفي'] || 'معلم').trim(),
+                            status: String(r['حالة العمل'] || r['الحالة'] || 'على رأس العمل').trim(),
+                            qualification: String(r['المؤهل'] || r['المؤهل الدراسي'] || '').trim(),
+                            hireDate: String(r['تاريخ التعيين'] || '').trim(),
+                            workStartDate: String(r['تاريخ استلام العمل'] || r['استلام العمل'] || '').trim(),
+                            school: String(r['المدرسة'] || r['المدرسة / الإدارة'] || '').trim(),
+                            address: String(r['العنوان'] || '').trim(),
+                            notes: String(r['ملاحظات'] || '').trim(),
+                            availableDays: ['السبت', 'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس']
+                        });
+                        added++;
+                    });
+
+                    event.target.value = '';
+                    saveTeachers();
+                    renderAll();
+                    showToast(`تم استيراد ${added} معلم من ملف Excel بنجاح`, 'success');
+                } catch (err) {
+                    console.error(err);
+                    showToast('حدث خطأ أثناء قراءة ملف Excel', 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function downloadSampleExcel() {
+            const sample = [
+                {
+                    'الاسم': 'أحمد محمد محمود علي',
+                    'الكود': '102458',
+                    'الرقم القومي': '28505121201234',
+                    'رقم الهاتف': '01012345678',
+                    'النوع': 'ذكر',
+                    'الديانة': 'مسلم',
+                    'تاريخ الميلاد': '1985-05-12',
+                    'التخصص': 'لغة عربية',
+                    'المسمى الوظيفي': 'معلم أول أ',
+                    'موقف العمل': 'على رأس العمل',
+                    'المؤهل': 'ليسانس آداب وتربية',
+                    'تاريخ التعيين': '2010-09-01',
+                    'تاريخ استلام العمل': '2010-09-15',
+                    'المدرسة': 'مدرسة أم المؤمنين الثانوية',
+                    'العنوان': 'المنصورة',
+                    'ملاحظات': ''
+                }
+            ];
+            const ws = XLSX.utils.json_to_sheet(sample);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'المعلمون');
+            XLSX.writeFile(wb, 'نموذج_بيانات_المعلمين.xlsx');
+        }
+
+        function exportToExcel() {
+            if (teachers.length === 0) {
+                showToast('لا توجد بيانات لتصديرها', 'error');
+                return;
+            }
+            const rows = teachers.map((t, i) => ({
+                'م': i + 1,
+                'الاسم': t.name,
+                'الكود': t.code || '',
+                'الرقم القومي': t.nationalId || '',
+                'رقم الهاتف': t.phone || '',
+                'النوع': t.gender || '',
+                'الديانة': t.religion || '',
+                'تاريخ الميلاد': t.birthdate || '',
+                'التخصص': t.subject || '',
+                'المسمى الوظيفي': t.jobTitle || '',
+                'موقف العمل': t.status || '',
+                'المؤهل': t.qualification || '',
+                'تاريخ التعيين': t.hireDate || '',
+                'تاريخ استلام العمل': t.workStartDate || '',
+                'المدرسة': t.school || '',
+                'العنوان': t.address || '',
+                'ملاحظات': t.notes || ''
+            }));
+            const ws = XLSX.utils.json_to_sheet(rows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'بيانات_المعلمين');
+            XLSX.writeFile(wb, 'بيانات_المعلمين_كامله.xlsx');
+            showToast('تم تصدير البيانات إلى Excel بنجاح', 'success');
+        }
+
+        function openConfirmModal(title, message, onYes) {
+            const modal = document.getElementById('confirm-modal');
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-message').textContent = message;
+            modal.classList.remove('hidden');
+
+            const yesBtn = document.getElementById('confirm-yes');
+            const noBtn = document.getElementById('confirm-no');
+            const close = () => {
+                modal.classList.add('hidden');
+                yesBtn.onclick = null;
+                noBtn.onclick = null;
+            };
+            yesBtn.onclick = () => { close(); onYes(); };
+            noBtn.onclick = close;
+        }
+
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white',
+                info: 'bg-slate-800 text-white'
+            };
+            el.className = `${colors[type] || colors.info} px-4 py-2.5 rounded-xl shadow-lg font-bold text-xs sm:text-sm flex items-center gap-2 transition-all duration-300`;
+            el.innerHTML = `<span>${type === 'success' ? '✅' : type === 'error' ? '❌' : 'ℹ️'}</span><span>${msg}</span>`;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                setTimeout(() => el.remove(), 300);
+            }, 3500);
+        }
+
+        function escapeHtml(str) {
+            if (str === undefined || str === null) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+    </script>
+</body>
+</html>
